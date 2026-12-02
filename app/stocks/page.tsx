@@ -8,6 +8,8 @@ import { formatMoney } from '@/lib/utils'
 import { recalculateAbsoluteStock as recalculateStockLedger } from '@/lib/stock-ledger'
 import { normalizeBarcode, validateBarcode, findBarcodeConflict, matchesBarcodeExactly, barcodeContains } from '@/lib/barcode'
 import BarcodeField from '@/app/components/BarcodeField'
+import BrandField from '@/app/components/BrandField'
+import RetailPriceField from '@/app/components/RetailPriceField'
 import toast, { Toaster } from 'react-hot-toast'
 import {
   Package, Plus, Trash2, X, Edit3, Layers, Search, Building, Home, Globe,
@@ -35,6 +37,8 @@ type StockItem = {
   name: string
   sku: string
   barcode?: string | null
+  brand?: string | null
+  retail_price?: number | null
   category: string
   sub_category: string
   currency: 'TRY' | 'USD' | 'EUR'
@@ -474,6 +478,8 @@ export default function StocksPage() {
   const [name, setName] = useState('')
   const [sku, setSku] = useState('')
   const [barcode, setBarcode] = useState('')
+  const [brand, setBrand] = useState('')
+  const [retailPrice, setRetailPrice] = useState('')
   const [category, setCategory] = useState('')
   const [subCategory, setSubCategory] = useState('')
   const [currency, setCurrency] = useState<'TRY' | 'USD' | 'EUR'>('TRY')
@@ -1602,6 +1608,13 @@ export default function StocksPage() {
       }
     }
 
+    const parsedRetailPrice = retailPrice.trim() === '' ? null : parseFloat(retailPrice)
+    if (parsedRetailPrice !== null && (isNaN(parsedRetailPrice) || parsedRetailPrice < 0)) {
+      toast.error('Mağaza satış fiyatı 0 veya daha büyük bir sayı olmalıdır (boş bırakılabilir).')
+      return
+    }
+    const cleanBrand = brand.trim().replace(/\s+/g, ' ')
+
     const parsedWebPrice = webPrice && !isNaN(parseFloat(webPrice)) ? parseFloat(webPrice) : null
     const webFields = {
       web_visible: webVisible,
@@ -1619,6 +1632,8 @@ export default function StocksPage() {
           name,
           sku: sku || null,
           barcode: cleanBarcode || null,
+          brand: cleanBrand || null,
+          retail_price: parsedRetailPrice,
           category: category || null,
           sub_category: subCategory || null,
           currency,
@@ -1689,6 +1704,8 @@ export default function StocksPage() {
           name,
           sku: sku || null,
           barcode: cleanBarcode || null,
+          brand: cleanBrand || null,
+          retail_price: parsedRetailPrice,
           category: category || null,
           sub_category: subCategory || null,
           currency,
@@ -2907,9 +2924,19 @@ export default function StocksPage() {
     }
   }
 
+  // Marka listesi tüm depolardan; büyük/küçük harf farkı tek seçenek sayılır.
+  const brandOptions = useMemo(() => {
+    const seen = new Map<string, string>()
+    allStocks.forEach(s => {
+      const b = (s.brand || '').trim()
+      if (b && !seen.has(b.toLocaleLowerCase('tr-TR'))) seen.set(b.toLocaleLowerCase('tr-TR'), b)
+    })
+    return Array.from(seen.values()).sort((a, b) => a.localeCompare(b, 'tr'))
+  }, [allStocks])
+
   function openAddStock() {
     if (!selectedWarehouseId) { toast.error('Lütfen önce bir depo seçin.'); return }
-    setEditingStockId(null); setName(''); setSku(''); setBarcode(''); setCategory(''); setSubCategory(''); setIsCustomSubCat(false); setQuantity(''); setUnitPrice(''); setVatRate('20'); setCriticalLevel('')
+    setEditingStockId(null); setName(''); setSku(''); setBarcode(''); setBrand(''); setRetailPrice(''); setCategory(''); setSubCategory(''); setIsCustomSubCat(false); setQuantity(''); setUnitPrice(''); setVatRate('20'); setCriticalLevel('')
     setWebVisible(false); setWebCategory(''); setWebSubCategory(''); setWebPrice(''); setWebCurrency('TRY')
     setIsStockModalOpen(true)
   }
@@ -2921,6 +2948,8 @@ export default function StocksPage() {
     setName(item.name)
     setSku(item.sku || '')
     setBarcode(item.barcode || '')
+    setBrand(item.brand || '')
+    setRetailPrice(item.retail_price !== null && item.retail_price !== undefined ? item.retail_price.toString() : '')
     setCategory(item.category || '')
     setSubCategory(item.sub_category || '')
     setIsCustomSubCat(false)
@@ -4116,6 +4145,12 @@ export default function StocksPage() {
                           KDV Dahil: {formatMoney(selectedStock.unit_price * (1 + selectedStock.vat_rate / 100), selectedStock.currency).formatted} <span className="text-slate-500">(%{selectedStock.vat_rate})</span>
                         </div>
                       )}
+                      {selectedStock.retail_price !== null && selectedStock.retail_price !== undefined && selectedStock.retail_price > 0 && (
+                        <div className="text-[10px] text-emerald-300 mt-0.5">
+                          Mağaza: {formatMoney(selectedStock.retail_price, 'TRY').formatted} <span className="text-slate-500">≈ {formatMoney(selectedStock.retail_price / (rates.USD || 34.25), 'USD').formatted}</span>
+                        </div>
+                      )}
+                      {selectedStock.brand && <div className="text-[10px] text-slate-400 mt-0.5">Marka: <span className="text-slate-200">{selectedStock.brand}</span></div>}
                     </div>
 
                     {/* ctcmarket.com Web Durumu */}
@@ -4333,7 +4368,7 @@ export default function StocksPage() {
 
                   <div className="md:col-span-1"><label className="block text-[9px] text-slate-400 mb-0.5">İşlem</label><select value={txType} onChange={(e) => setTxType(e.target.value as any)} className="w-full bg-[#0d1322] border border-slate-800 rounded px-2 py-1.5 text-[11px] text-slate-200 focus:outline-none focus:border-indigo-500 transition-colors"><option value="in">Giriş (+)</option><option value="out">Çıkış (-)</option></select></div>
                   <div className="md:col-span-2"><label className="block text-[9px] text-slate-400 mb-0.5">Açıklama</label><input type="text" required placeholder="Fatura No / Açıklama" value={txDesc} onChange={(e) => setTxDesc(e.target.value)} className="w-full bg-[#0d1322] border border-slate-800 rounded px-2 py-1.5 text-[11px] text-slate-200 focus:outline-none focus:border-indigo-500 transition-colors" /></div>
-                  <div className="md:col-span-1"><label className="block text-[9px] text-slate-400 mb-0.5">Miktar</label><input type="number" step="0.01" required placeholder="0" value={txQty} onChange={(e) => setTxQty(e.target.value)} className="w-full bg-[#0d1322] border border-slate-800 rounded px-2 py-1.5 text-[11px] text-slate-200 focus:outline-none focus:border-indigo-500 transition-colors" /></div>
+                  <div className="md:col-span-1"><label className="block text-[9px] text-slate-400 mb-0.5">Miktar</label><input type="number" step="any" required placeholder="0" value={txQty} onChange={(e) => setTxQty(e.target.value)} className="w-full bg-[#0d1322] border border-slate-800 rounded px-2 py-1.5 text-[11px] text-slate-200 focus:outline-none focus:border-indigo-500 transition-colors" /></div>
 
                   <div className="md:col-span-3 flex flex-col gap-0.5">
                     <div className="flex gap-1">
@@ -5672,13 +5707,17 @@ export default function StocksPage() {
 
               <BarcodeField value={barcode} onChange={setBarcode} />
 
+              <BrandField key={editingStockId ?? 'new'} value={brand} onChange={setBrand} brands={brandOptions} />
+
+              <RetailPriceField value={retailPrice} onChange={setRetailPrice} usdRate={rates.USD || 34.25} />
+
               <div className="col-span-2 mt-2 pt-3 border-t border-slate-800">
                 <label className="block text-slate-400 font-bold mb-2">Açılış Stoğu & Maliyet Tanımlaması</label>
                 <div className="flex flex-col gap-2 bg-[#0a0f1d] p-3 rounded border border-slate-800/80">
                   <div className="flex gap-2">
                     <div className="w-24">
                       <label className="block text-slate-400 mb-1">Miktar</label>
-                      <input type="number" step="0.01" placeholder="0" value={quantity} onChange={(e) => setQuantity(e.target.value)} className="w-full bg-[#070b14] border border-slate-700 rounded px-2.5 py-1.5 text-white focus:outline-none focus:border-indigo-500 transition-colors" />
+                      <input type="number" step="any" min="0" placeholder="0" value={quantity} onChange={(e) => setQuantity(e.target.value)} className="w-full bg-[#070b14] border border-slate-700 rounded px-2.5 py-1.5 text-white focus:outline-none focus:border-indigo-500 transition-colors" />
                     </div>
                     <div className="flex-1">
                       <label className="block text-slate-400 mb-1">Net B.Fiyat</label>

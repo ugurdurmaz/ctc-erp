@@ -158,6 +158,8 @@ create table if not exists stocks (
   vat_rate numeric not null default 0,
   stock_color text,
   barcode text,  -- tekillik + silinen barkod arşivi: supabase/migration_stocks_barcode_guard.sql
+  retail_price numeric,  -- mağaza satış fiyatı, KDV dahil, TRY: supabase/migration_stocks_retail_price_brand.sql
+  brand text,
   created_at timestamptz default now()
 );
 
@@ -425,6 +427,8 @@ npm ci
 npm run build && npm start   # veya Vercel otomatik deploy
 ```
 Şema değişikliği varsa **önce SQL migration (geriye dönük uyumlu), sonra deploy** sırası izlenir; kod eski kolonları `undefined` okur, yeni kolon eksikse toplamlar `NaN` olur.
+
+**Mağaza fiyatı + marka (2026-12-02):** `supabase/migration_stocks_retail_price_brand.sql` SQL Editor'de çalıştırılır (yalnız iki NULL kolon ekler). **Kod bu kolonlara yazdığı için migration, kod deploy edilmeden önce çalışmalıdır**; aksi halde stok kartı kaydı "column not found" hatası verir.
 
 **Barkod koruması (2026-12-02):** `supabase/migration_stocks_barcode_guard.sql` SQL Editor'de çalıştırılır. `retired_barcodes` tablosunu ve iki trigger'ı kurar; tekil index'i yalnız mükerrer barkod yoksa açar, varsa NOTICE ile listeler (Messages sekmesi). Mükerrer kartlar elle birleştirilip/düzeltilip dosya **tekrar** çalıştırılır; son satırdaki doğrulama `unique_index_exists = true` göstermelidir. Dosya ayrıca hâlâ canlı bir kartta duran barkodları arşivden çıkarır (önce `backup_retired_barcodes_20261202` yedeği alınır); doğrulamada `retired_but_live_count = 0` olmalıdır. Migration çalışmadan da uygulama açılır: silinmiş barkod kontrolü konsola hata yazıp atlanır, diğer tekillik kontrolü istemcide çalışır.
 
