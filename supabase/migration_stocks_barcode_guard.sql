@@ -8,13 +8,20 @@
 --   1. retired_barcodes tablosunu açar: silinen stok kartlarının barkodları burada
 --      kalır ve başka karta verilemez.
 --   2. Stok kartı silinince barkodunu retired_barcodes'a yazan trigger'ı kurar.
+--      Barkod başka bir kartta hâlâ duruyorsa (mükerrer kartın silinmesi) arşive
+--      ALMAZ.
 --   3. Kullanılmış (silinmiş ürüne ait) bir barkodun yeniden yazılmasını reddeden
 --      trigger'ı kurar.
+--   3b. Arşivde olup hâlâ canlı bir kartta duran barkodları arşivden çıkarır
+--      (2026-12-02: mükerrer kartlar silinirken eski trigger 6 canlı barkodu
+--      yanlışlıkla arşivledi). Önce tablo backup_retired_barcodes_20261202'ye
+--      kopyalanır (RUNBOOK §8.1). Gerçekten silinmiş ürünlerin kayıtlarına dokunmaz.
 --   4. Mükerrer barkod YOKSA barcode için kısmi tekil index açar. Mükerrer varsa
 --      index'i atlar ve NOTICE ile listeler; mükerrerler giderildikten sonra bu
 --      dosya tekrar çalıştırılır.
 --
--- Additive: hiçbir satırı silmez veya değiştirmez. İdempotenttir.
+-- stocks tablosunda hiçbir satırı silmez veya değiştirmez. Yalnız 3b adımı
+-- retired_barcodes'tan yanlış arşivlenmiş satırları siler. İdempotenttir.
 -- Supabase Dashboard -> SQL Editor alanına yapıştırıp "RUN" ile çalıştırın.
 -- ==============================================================================
 
@@ -40,7 +47,13 @@ security definer
 set search_path = public
 as $$
 begin
-  if old.barcode is not null and btrim(old.barcode) <> '' then
+  -- Aynı barkod başka kartta yaşıyorsa (mükerrer kart siliniyor) arşivleme:
+  -- aksi halde canlı barkod "silinmiş ürün" sayılır.
+  if old.barcode is not null and btrim(old.barcode) <> ''
+     and not exists (
+       select 1 from public.stocks s
+       where s.id <> old.id and btrim(s.barcode) = btrim(old.barcode)
+     ) then
     insert into public.retired_barcodes (barcode, stock_id, stock_name)
     values (btrim(old.barcode), old.id, old.name)
     on conflict (barcode) do nothing;
@@ -82,6 +95,20 @@ create trigger trg_stocks_block_retired_barcode
   before insert or update of barcode on public.stocks
   for each row execute function public.stocks_block_retired_barcode();
 
+-- 3b. Yanlış arşivlenmiş (hâlâ canlı kartta duran) barkodları temizle
+do $$
+begin
+  if to_regclass('public.backup_retired_barcodes_20261202') is null then
+    create table public.backup_retired_barcodes_20261202 as table public.retired_barcodes;
+    alter table public.backup_retired_barcodes_20261202 enable row level security;
+  end if;
+end $$;
+
+delete from public.retired_barcodes r
+where exists (
+  select 1 from public.stocks s where btrim(s.barcode) = r.barcode
+);
+
 -- 4. Tekil index (yalnız mükerrer yoksa)
 do $$
 declare
@@ -116,6 +143,9 @@ notify pgrst, 'reload schema';
 -- 5. Doğrulama
 select
   (select count(*) from public.retired_barcodes) as retired_count,
+  (select count(*) from public.retired_barcodes r
+     where exists (select 1 from public.stocks s where btrim(s.barcode) = r.barcode))
+    as retired_but_live_count,
   exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'stocks_barcode_unique') as unique_index_exists,
   (select string_agg(tgname, ', ') from pg_trigger
      where tgrelid = 'public.stocks'::regclass and not tgisinternal) as stocks_triggers,

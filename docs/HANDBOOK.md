@@ -242,7 +242,7 @@ Bazı kayıtlar **açıklama string'i ile** tanınır. Bu metinler değiştirili
 
 **`stocks`** — `warehouse_id`, `name`, `sku?`, `category?` (string), `sub_category?`, `currency`, `unit` (Adet/Kg/Metre/Lt/Paket/Kutu), `quantity` (türev), `unit_price` (net, son giriş fiyatıyla güncellenir), `vat_rate`, `critical_level?` (numeric, NULL = eşik yok; 2026-11-24, `supabase/migration_stocks_critical_level.sql`), `stock_color`, `barcode?` (text, NULL olabilir; EAN-13 / UPC-12 / EAN-8; web sitesi ve pazaryerleri ürün barkodunu buradan okur; sistem genelinde tekil, kısmi tekil index `stocks_barcode_unique`; 2026-12-02, `supabase/migration_stocks_barcode_guard.sql`)
 
-**`retired_barcodes`** — `barcode (text, PK)`, `stock_id`, `stock_name`, `retired_at`. Silinen stok kartlarının barkodları (`trg_stocks_retire_barcode`, depo silmenin cascade'i dahil). `trg_stocks_block_retired_barcode` bu barkodların başka karta yazılmasını DB'de reddeder. İstemci yalnız okur.
+**`retired_barcodes`** — `barcode (text, PK)`, `stock_id`, `stock_name`, `retired_at`. Silinen stok kartlarının barkodları (`trg_stocks_retire_barcode`, depo silmenin cascade'i dahil). Barkod başka bir kartta hâlâ duruyorsa (mükerrer kart silindiyse) arşive alınmaz. `trg_stocks_block_retired_barcode` bu barkodların başka karta yazılmasını DB'de reddeder. İstemci yalnız okur.
 
 **`services`** — `name`, `unit_price`, `vat_rate`, `currency`, `company_id?`
 
