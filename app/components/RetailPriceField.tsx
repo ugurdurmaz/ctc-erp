@@ -6,17 +6,20 @@ type Props = {
   value: string
   onChange: (value: string) => void
   usdRate: number
+  className?: string
 }
 
 // Mağaza satış fiyatı yalnız TRY olarak saklanır; USD karşılığı her açılışta güncel kurla hesaplanır.
-export default function RetailPriceField({ value, onChange, usdRate }: Props) {
+export default function RetailPriceField({ value, onChange, usdRate, className = '' }: Props) {
   const tryPrice = parseFloat(value)
   const hasPrice = !isNaN(tryPrice) && tryPrice > 0
   const usdPrice = hasPrice && usdRate > 0 ? tryPrice / usdRate : 0
 
   return (
-    <div className="col-span-2">
-      <label className="block text-slate-400 mb-1">Mağaza Satış Fiyatı (KDV Dahil)</label>
+    <div className={className}>
+      <label className="block text-slate-400 mb-1" title="USD karşılığı güncel kurdan hesaplanır">
+        Mağaza Fiyatı <span className="text-slate-500 font-normal">(KDV dahil · 1$ = {formatMoney(usdRate, 'TRY').formatted})</span>
+      </label>
       <div className="flex gap-2">
         <div className="flex-1 relative">
           <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 text-xs">₺</span>
@@ -43,9 +46,6 @@ export default function RetailPriceField({ value, onChange, usdRate }: Props) {
           />
         </div>
       </div>
-      <p className="text-[10px] text-slate-500 mt-1">
-        USD karşılığı güncel kurdan hesaplanır (1 $ = {formatMoney(usdRate, 'TRY').formatted}).
-      </p>
     </div>
   )
 }

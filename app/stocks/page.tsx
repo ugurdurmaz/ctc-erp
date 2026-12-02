@@ -5693,9 +5693,13 @@ export default function StocksPage() {
                 )}
               </div>
 
-              <div>
-                <label className="block text-slate-400 mb-1">SKU / Ürün Kodu</label>
-                <input type="text" value={sku} onChange={(e) => setSku(e.target.value)} className="w-full bg-[#070b14] border border-slate-700 rounded px-2.5 py-2 text-white font-mono focus:outline-none focus:border-indigo-500 transition-colors" />
+              <div className="col-span-2 grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-slate-400 mb-1">SKU / Ürün Kodu</label>
+                  <input type="text" value={sku} onChange={(e) => setSku(e.target.value)} className="w-full bg-[#070b14] border border-slate-700 rounded px-2.5 py-2 text-white font-mono focus:outline-none focus:border-indigo-500 transition-colors" />
+                </div>
+                <BarcodeField value={barcode} onChange={setBarcode} />
+                <BrandField key={editingStockId ?? 'new'} value={brand} onChange={setBrand} brands={brandOptions} />
               </div>
 
               <div>
@@ -5704,10 +5708,6 @@ export default function StocksPage() {
                   <option>Adet</option><option>Kg</option><option>Metre</option><option>Lt</option><option>Paket</option><option>Kutu</option>
                 </select>
               </div>
-
-              <BarcodeField value={barcode} onChange={setBarcode} />
-
-              <BrandField key={editingStockId ?? 'new'} value={brand} onChange={setBrand} brands={brandOptions} />
 
               <RetailPriceField value={retailPrice} onChange={setRetailPrice} usdRate={rates.USD || 34.25} />
 
