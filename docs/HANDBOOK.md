@@ -519,7 +519,7 @@ Her modül için: **amaç → ekran düzeni → yapılabilen işlemler → tetik
 - **Barkod (2026-12-02):** Stok kartı modalında SKU'dan ayrı "Barkod" alanı (`app/components/BarcodeField.tsx`), boş bırakılabilir. Kural `lib/barcode.ts`: boşluk/tire temizlenir, yalnız rakam, 13/12/8 hane, kontrol hanesi doğrulanır. Doğrulama ve tekillik kontrolü **yalnız barkod değiştiyse** çalışır (eski kartlardaki değerler diğer alanların kaydını engellemez). Tekillik: başka kartta veya `retired_barcodes`'ta varsa "Bu barkod şu üründe kullanılıyor: …" / "silinmiş bir ürüne aitti" uyarısıyla kayıt durur. Okuyucunun gönderdiği Enter formu kaydetmez.
   - Arama: stok listesi, Hızlı Arama ve transfer aramasında barkod rakamları eşleşir. Stok listesi aramasında tam barkod okutulup Enter gelince kart açılır (başka depodaysa o depoya geçilir); Hızlı Arama'da Enter tam eşleşen ürünü işlem formuna seçer.
   - Transfer: hedef depoda ürün önce barkodla aranır. Yeni açılan hedef karta barkod **kopyalanmaz** (tekillik).
-  - Web: barkod değişikliği `web_updated_at` tetikleyicisi üzerinden siteye yansır (canlı tetikleyicinin barkodu izlediği bildirildi; repodaki SQL dosyası eski, bkz. AUDIT C-20).
+  - Web: barkod değişikliği `web_updated_at` tetikleyicisi üzerinden siteye yansır (canlı tanım 2026-12-02'de doğrulandı, repo dosyası eşitlendi).
 - **F2 Hızlı Stok Kartı Düzenleme:** ERP standartlarına uygun olarak ürün listesinde, hızlı aramada veya analiz tablolarında herhangi bir ürünün üzerindeyken (fare ile üzerine gelindiğinde `hover` veya ürün seçildiğinde) klavyeden **`F2`** tuşuna basıldığında doğrudan o ürünün "Stok Kartını Düzenle" penceresi açılır. Modal açıkken `Escape` tuşu ile kapatılabilir.
 - **Rol ve Depo Yetkilendirmesi:** Kasiyer / Satış personeli sol menüden Stok Yönetimi modülüne erişebilir. Personelin yetkili olduğu şirket kısıtlaması (`allowed_companies`) varsa, ekranda **yalnızca o mağazaya ait depolar** listelenir; başka mağaza veya şirketlerin depoları gizlenir. Personel yalnızca kendi mağazasının deposuna yeni stok kartı açabilir ve **Stok Girişi (`tx_type = 'in'`) / Sayım** yapabilir.
 - **Çapraz Modül Stok Hareket Koruması & Yetim Temizliği:**
@@ -537,7 +537,7 @@ Her modül için: **amaç → ekran düzeni → yapılabilen işlemler → tetik
   - Validasyon: `web_visible = true` yapıldığında `web_price > 0` ve `web_category` seçilmesi zorunludur.
   - Filtreleme: Stok listesi üstünde hızlı e-ticaret filtreleri (Hepsi, Yayında, Gizli, Kategorisi Eksik, Fiyatı Eksik).
   - Toplu İşlemler (Batch Operations): Çoklu seçim checkbox'ları ile seçilen ürünlerde tek tıkla toplu web yayınına alma / gizleme, toplu web kategori atama modalı ve ERP alış maliyeti üzerine hedef kâr marjı ekleyerek toplu web fiyatı hesaplama modalı.
-  - Veritabanı Trigger'ı: `supabase/stocks_web_updated_at_trigger.sql` dosyası ile `stocks` tablosunda web kolonları değiştikçe `web_updated_at` kolonu otomatik güncellenir.
+  - Veritabanı Trigger'ı: `supabase/stocks_web_updated_at_trigger.sql` dosyası ile `stocks` tablosunda web kolonları, `name`, `sku`, `quantity` veya `barcode` değiştikçe `web_updated_at` kolonu otomatik güncellenir.
 - **Depolar Arası Ürün Transferi & Fiyatlandırma / Kâr Dağıtımı (Model 3):**
   - Depo çubuğunda `⇄ Transfer Yap` butonu ve ürün detay panelinde `⇄ Transfer` hızlı aksiyon butonu ile açılır.
   - Kaynak ve hedef depo seçimi, aktarılacak ürün seçimi, transfer miktarı ve transfer tarihi girilir.
