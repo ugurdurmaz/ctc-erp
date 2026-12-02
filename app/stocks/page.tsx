@@ -6,6 +6,8 @@ import { fetchAllRows } from '@/lib/fetch-all'
 import { useCompany } from '@/lib/company-context'
 import { formatMoney } from '@/lib/utils'
 import { recalculateAbsoluteStock as recalculateStockLedger } from '@/lib/stock-ledger'
+import { normalizeBarcode, validateBarcode, findBarcodeConflict, matchesBarcodeExactly, barcodeContains } from '@/lib/barcode'
+import BarcodeField from '@/app/components/BarcodeField'
 import toast, { Toaster } from 'react-hot-toast'
 import {
   Package, Plus, Trash2, X, Edit3, Layers, Search, Building, Home, Globe,
@@ -32,6 +34,7 @@ type StockItem = {
   warehouse_id: string
   name: string
   sku: string
+  barcode?: string | null
   category: string
   sub_category: string
   currency: 'TRY' | 'USD' | 'EUR'
@@ -470,6 +473,7 @@ export default function StocksPage() {
   const [editingStockId, setEditingStockId] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [sku, setSku] = useState('')
+  const [barcode, setBarcode] = useState('')
   const [category, setCategory] = useState('')
   const [subCategory, setSubCategory] = useState('')
   const [currency, setCurrency] = useState<'TRY' | 'USD' | 'EUR'>('TRY')
@@ -1582,6 +1586,22 @@ export default function StocksPage() {
       return
     }
 
+    // Barkod yalnız değiştiyse doğrulanır: mevcut kartlardaki eski değerler diğer alanların kaydını engellemez.
+    const cleanBarcode = normalizeBarcode(barcode)
+    const originalBarcode = normalizeBarcode(allStocks.find(s => s.id === editingStockId)?.barcode)
+    if (cleanBarcode && cleanBarcode !== originalBarcode) {
+      const formatError = validateBarcode(cleanBarcode)
+      if (formatError) { toast.error(formatError); return }
+      try {
+        const conflict = await findBarcodeConflict(cleanBarcode, editingStockId)
+        if (conflict) { toast.error(conflict, { duration: 6000 }); return }
+      } catch (err) {
+        console.error('Barkod tekillik kontrolü başarısız:', err)
+        toast.error('Barkod tekillik kontrolü yapılamadı; kayıt durduruldu.')
+        return
+      }
+    }
+
     const parsedWebPrice = webPrice && !isNaN(parseFloat(webPrice)) ? parseFloat(webPrice) : null
     const webFields = {
       web_visible: webVisible,
@@ -1598,6 +1618,7 @@ export default function StocksPage() {
           warehouse_id: selectedWarehouseId,
           name,
           sku: sku || null,
+          barcode: cleanBarcode || null,
           category: category || null,
           sub_category: subCategory || null,
           currency,
@@ -1667,6 +1688,7 @@ export default function StocksPage() {
           warehouse_id: selectedWarehouseId,
           name,
           sku: sku || null,
+          barcode: cleanBarcode || null,
           category: category || null,
           sub_category: subCategory || null,
           currency,
@@ -2205,6 +2227,7 @@ export default function StocksPage() {
     return sourceWarehouseStocks.filter(s =>
       s.name.toLocaleLowerCase('tr-TR').includes(term) ||
       (s.sku && s.sku.toLocaleLowerCase('tr-TR').includes(term)) ||
+      barcodeContains(s.barcode, term) ||
       (s.category && s.category.toLocaleLowerCase('tr-TR').includes(term))
     )
   }, [sourceWarehouseStocks, trfSearchTerm])
@@ -2312,10 +2335,12 @@ export default function StocksPage() {
       const srcWhName = sourceWarehouse?.name || 'Kaynak Depo'
       const tgtWhName = targetWarehouse?.name || 'Hedef Depo'
 
-      // Hedef depoda aynı ürün var mı kontrol et (SKU veya İsim eşleşmesi)
+      // Hedef depoda aynı ürün var mı kontrol et (Barkod, SKU veya İsim eşleşmesi).
+      // Barkod sistem genelinde tekil olduğu için yeni açılan hedef karta kopyalanmaz.
       let targetStockId: string | null = null
       const targetExisting = allStocks.find(s =>
         s.warehouse_id === trfTargetWarehouseId && (
+          (sourceStock.barcode && matchesBarcodeExactly(s.barcode, sourceStock.barcode)) ||
           (sourceStock.sku && s.sku && s.sku.trim().toLowerCase() === sourceStock.sku.trim().toLowerCase()) ||
           (s.name.trim().toLowerCase() === sourceStock.name.trim().toLowerCase())
         )
@@ -2884,7 +2909,7 @@ export default function StocksPage() {
 
   function openAddStock() {
     if (!selectedWarehouseId) { toast.error('Lütfen önce bir depo seçin.'); return }
-    setEditingStockId(null); setName(''); setSku(''); setCategory(''); setSubCategory(''); setIsCustomSubCat(false); setQuantity(''); setUnitPrice(''); setVatRate('20'); setCriticalLevel('')
+    setEditingStockId(null); setName(''); setSku(''); setBarcode(''); setCategory(''); setSubCategory(''); setIsCustomSubCat(false); setQuantity(''); setUnitPrice(''); setVatRate('20'); setCriticalLevel('')
     setWebVisible(false); setWebCategory(''); setWebSubCategory(''); setWebPrice(''); setWebCurrency('TRY')
     setIsStockModalOpen(true)
   }
@@ -2895,6 +2920,7 @@ export default function StocksPage() {
     if (item.warehouse_id) setSelectedWarehouseId(item.warehouse_id)
     setName(item.name)
     setSku(item.sku || '')
+    setBarcode(item.barcode || '')
     setCategory(item.category || '')
     setSubCategory(item.sub_category || '')
     setIsCustomSubCat(false)
@@ -2998,18 +3024,31 @@ export default function StocksPage() {
   const filteredStocks = statusFilteredStocks.filter(s => {
     const catMatch = selectedFilterCategories.length === 0 || selectedFilterCategories.includes(s.category || 'Kategorisiz')
     const subCatMatch = selectedFilterSubCategories.length === 0 || selectedFilterSubCategories.includes(s.sub_category || '')
-    const searchStr = searchTerm.toLowerCase().trim()
+    const searchStr = searchTerm.toLocaleLowerCase('tr-TR').trim()
     const searchMatch = !searchStr ||
-      s.name.toLowerCase().includes(searchStr) ||
-      (s.sku && s.sku.toLowerCase().includes(searchStr)) ||
+      s.name.toLocaleLowerCase('tr-TR').includes(searchStr) ||
+      (s.sku && s.sku.toLocaleLowerCase('tr-TR').includes(searchStr)) ||
+      barcodeContains(s.barcode, searchStr) ||
       (s.sub_category && s.sub_category.toLowerCase().includes(searchStr))
     return catMatch && subCatMatch && searchMatch
   })
 
   const quickSearchStocks = warehouseStocks.filter(s =>
     quickSearchTerm.length > 1 &&
-    (s.name.toLowerCase().includes(quickSearchTerm.toLowerCase()) || (s.sku && s.sku.toLowerCase().includes(quickSearchTerm.toLowerCase())))
+    (s.name.toLocaleLowerCase('tr-TR').includes(quickSearchTerm.toLocaleLowerCase('tr-TR')) ||
+      (s.sku && s.sku.toLocaleLowerCase('tr-TR').includes(quickSearchTerm.toLocaleLowerCase('tr-TR'))) ||
+      barcodeContains(s.barcode, quickSearchTerm))
   )
+
+  // El okuyucu: barkod okutulup Enter gelince tam eşleşen kart doğrudan açılır (gerekirse deposuna geçilir).
+  function selectStockByScannedBarcode(input: string): boolean {
+    const match = allStocks.find(s => matchesBarcodeExactly(s.barcode, input))
+    if (!match) return false
+    if (match.warehouse_id !== selectedWarehouseId) setSelectedWarehouseId(match.warehouse_id)
+    setSelectedStockId(match.id)
+    setRightPanelMode('product')
+    return true
+  }
 
   type SubGroup = { name: string; items: StockItem[] }
   type CatGroup = { name: string; totalCount: number; totalQuantity: number; subGroups: SubGroup[] }
@@ -3394,7 +3433,13 @@ export default function StocksPage() {
             </div>
             <div className="relative">
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
-              <input type="text" placeholder="Stoklarda ürün, alt kategori veya SKU ara..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="w-full bg-[#070b14] border border-slate-700 rounded-lg pl-8 pr-3 py-1.5 text-[11px] text-slate-200 focus:outline-none focus:border-indigo-500 transition-colors" />
+              <input type="text" placeholder="Ürün, alt kategori, SKU veya barkod ara / okut..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter') return
+                  if (selectStockByScannedBarcode(searchTerm)) setSearchTerm('')
+                  else if (/^\d{8,13}$/.test(normalizeBarcode(searchTerm))) toast.error('Bu barkodla kayıtlı ürün bulunamadı.')
+                }}
+                className="w-full bg-[#070b14] border border-slate-700 rounded-lg pl-8 pr-3 py-1.5 text-[11px] text-slate-200 focus:outline-none focus:border-indigo-500 transition-colors" />
             </div>
 
             {/* Durum & Sıralama Kontrolleri */}
@@ -3988,11 +4033,20 @@ export default function StocksPage() {
                   <div className="relative z-20">
                     <input
                       type="text"
-                      placeholder="Seçili depoda ürün adı veya SKU ara (örn: ekran kartı)..."
+                      placeholder="Seçili depoda ürün adı, SKU veya barkod ara / okut..."
                       value={quickSearchTerm}
                       onChange={(e) => {
                         setQuickSearchTerm(e.target.value);
                         if (e.target.value.length < 2) setIsQuickActionActive(false);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Enter') return
+                        const hit = quickSearchStocks.find(s => matchesBarcodeExactly(s.barcode, quickSearchTerm))
+                        if (!hit) return
+                        setSelectedStockId(hit.id); setRightPanelMode('product'); setIsQuickActionActive(true)
+                        setQuickSearchTerm(hit.name); setTxDate(getLocalTodayISO())
+                        setTxDesc(''); setTxQty(''); setTxPrice(hit.unit_price.toString())
+                        setTxCurrency(hit.currency); setTxVatRate(hit.vat_rate.toString())
                       }}
                       className="w-full bg-[#070b14] border border-indigo-500/30 rounded-lg pl-4 pr-10 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 shadow-inner transition-colors"
                     />
@@ -5605,7 +5659,7 @@ export default function StocksPage() {
               </div>
 
               <div>
-                <label className="block text-slate-400 mb-1">SKU / Barkod</label>
+                <label className="block text-slate-400 mb-1">SKU / Ürün Kodu</label>
                 <input type="text" value={sku} onChange={(e) => setSku(e.target.value)} className="w-full bg-[#070b14] border border-slate-700 rounded px-2.5 py-2 text-white font-mono focus:outline-none focus:border-indigo-500 transition-colors" />
               </div>
 
@@ -5615,6 +5669,8 @@ export default function StocksPage() {
                   <option>Adet</option><option>Kg</option><option>Metre</option><option>Lt</option><option>Paket</option><option>Kutu</option>
                 </select>
               </div>
+
+              <BarcodeField value={barcode} onChange={setBarcode} />
 
               <div className="col-span-2 mt-2 pt-3 border-t border-slate-800">
                 <label className="block text-slate-400 font-bold mb-2">Açılış Stoğu & Maliyet Tanımlaması</label>

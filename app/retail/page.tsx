@@ -6,6 +6,7 @@ import { formatMoney } from '@/lib/utils'
 import { recalculateAbsoluteStock as recalculateStockLedger, recalculateAbsoluteSupplierBalance as recalculateSupplierLedger } from '@/lib/stock-ledger'
 import { supabase } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetch-all'
+import { barcodeContains, matchesBarcodeExactly, normalizeBarcode } from '@/lib/barcode'
 import { logActivity } from '@/lib/audit'
 import { useAuth } from '@/lib/auth-context'
 import toast, { Toaster } from 'react-hot-toast'
@@ -55,7 +56,7 @@ type BankTransfer = {
 type BankAccount = { id: string; bank_name: string; account_name: string; currency: string; company_id?: string | null }
 type CashRegister = { id: string; name: string; currency: string; company_id?: string | null }
 type Warehouse = { id: string; name: string; company_id?: string | null }
-type RawStock = { id: string; name: string; sku: string; quantity: number; unit_price: number; vat_rate: number; currency: string; warehouse_id: string }
+type RawStock = { id: string; name: string; sku: string; barcode?: string | null; quantity: number; unit_price: number; vat_rate: number; currency: string; warehouse_id: string }
 type CardDetail = { id: string; name: string; current_debt: number; card_limit: number; company_id: string | null }
 
 type DeliveredTicketSummary = {
@@ -308,8 +309,9 @@ export default function RetailPOSPage() {
     if (!returnStockSearch.trim()) return storeStocks.slice(0, 40)
     const q = returnStockSearch.toLocaleLowerCase('tr-TR')
     return storeStocks.filter(s => 
-      s.name.toLocaleLowerCase('tr-TR').includes(q) || 
-      (s.sku && s.sku.toLocaleLowerCase('tr-TR').includes(q))
+      s.name.toLocaleLowerCase('tr-TR').includes(q) ||
+      (s.sku && s.sku.toLocaleLowerCase('tr-TR').includes(q)) ||
+      barcodeContains(s.barcode, q)
     ).slice(0, 40)
   }, [storeStocks, returnStockSearch])
 
@@ -433,7 +435,7 @@ export default function RetailPOSPage() {
       const { data: wData } = await supabase.from('warehouses').select('*').order('name')
       if (wData) setWarehouses(wData)
 
-      const { data: sData } = await fetchAllRows((from, to) => supabase.from('stocks').select('id, name, sku, quantity, unit_price, vat_rate, currency, warehouse_id').order('id').range(from, to))
+      const { data: sData } = await fetchAllRows((from, to) => supabase.from('stocks').select('id, name, sku, barcode, quantity, unit_price, vat_rate, currency, warehouse_id').order('id').range(from, to))
       if (sData) setStocks(sData)
 
       const { data: cdData } = await supabase.from('credit_cards').select('*').order('name')
@@ -2324,7 +2326,7 @@ export default function RetailPOSPage() {
               const rowFilteredStocks = isDropdownOpen
                 ? storeStocks.filter(s => {
                     if (!searchQ) return true; // Boşken depodaki tüm ürünler listelensin
-                    return s.name.toLocaleLowerCase('tr-TR').includes(searchQ) || (s.sku && s.sku.toLocaleLowerCase('tr-TR').includes(searchQ));
+                    return s.name.toLocaleLowerCase('tr-TR').includes(searchQ) || (s.sku && s.sku.toLocaleLowerCase('tr-TR').includes(searchQ)) || barcodeContains(s.barcode, searchQ);
                   }).sort((a, b) => {
                     if (b.quantity > 0 && a.quantity <= 0) return 1;
                     if (a.quantity > 0 && b.quantity <= 0) return -1;
@@ -2400,6 +2402,13 @@ export default function RetailPOSPage() {
                           if(!isExpenseCat) setActiveDropdownId(row.id);
                        }} 
                        onFocus={() => !isExpenseCat && setActiveDropdownId(row.id)}
+                       onKeyDown={(e) => {
+                         // El okuyucu barkodu yazıp Enter gönderir: tam eşleşen ürün satıra bağlanır.
+                         if (e.key !== 'Enter' || isExpenseCat) return
+                         const hit = storeStocks.find(s => matchesBarcodeExactly(s.barcode, row.description))
+                         if (hit) { e.preventDefault(); selectStockForRow(row.id, hit) }
+                         else if (/^\d{8,13}$/.test(normalizeBarcode(row.description))) toast.error('Bu barkodla mağaza deposunda ürün bulunamadı.')
+                       }}
                        className={`w-full bg-transparent px-2 py-1.5 text-slate-200 focus:outline-none placeholder:text-slate-600 font-sans font-normal transition-colors truncate ${hasMissingDesc ? 'text-rose-200 placeholder:text-rose-400 font-bold' : ''}`} 
                      />
                      {row.stockId && (
