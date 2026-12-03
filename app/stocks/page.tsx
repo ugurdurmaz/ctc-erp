@@ -1661,7 +1661,8 @@ export default function StocksPage() {
 
         if (oldTx) {
           if (qtyNum === 0) {
-            await supabase.from('stock_transactions').delete().eq('id', oldTx.id)
+            const { error: delErr } = await supabase.from('stock_transactions').delete().eq('id', oldTx.id)
+            if (delErr) throw delErr
             await logActivity('stock_tx', 'DELETE', `Açılış Stoğu Silindi: ${name}`, oldTx.id, oldTx.unit_price, currency, oldTx, null, null)
           } else {
             const updatePayload = {
@@ -1670,7 +1671,8 @@ export default function StocksPage() {
               currency,
               vat_rate: vatNum
             }
-            await supabase.from('stock_transactions').update(updatePayload).eq('id', oldTx.id)
+            const { error: updErr } = await supabase.from('stock_transactions').update(updatePayload).eq('id', oldTx.id)
+            if (updErr) throw updErr
             await logActivity('stock_tx', 'UPDATE', `Açılış Stoğu Güncellendi: ${name} (${qtyNum} ${unit})`, oldTx.id, priceNum, currency, oldTx, updatePayload, null)
           }
         } else if (qtyNum > 0) {
@@ -2969,13 +2971,16 @@ export default function StocksPage() {
 
     const { data: openTxs } = await supabase
       .from('stock_transactions')
-      .select('quantity')
+      .select('quantity, unit_price, vat_rate')
       .eq('stock_id', item.id)
       .eq('description', 'Açılış Stoğu')
       .limit(1)
 
+    // Kartın unit_price'ı son alıştan yeniden hesaplanır; açılış bölümü kendi hareketinin değerlerini göstermeli.
     if (openTxs && openTxs.length > 0) {
       setQuantity(openTxs[0].quantity.toString())
+      setUnitPrice(String(openTxs[0].unit_price ?? 0))
+      setVatRate(String(openTxs[0].vat_rate ?? 0))
     } else {
       setQuantity('0')
     }

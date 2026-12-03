@@ -347,6 +347,7 @@ Yani TRY→döviz hesaba yansıtmada **formdaki kur değil anlık kur** kullanı
 - Depo/stok toplam değeri: `quantity × unit_price × (1 + vat_rate/100)` → TRY'ye anlık kurla.
 - `stocks.unit_price`, **her `in` hareketinde** hareketin birim fiyatına (stok para birimine çevrilmiş) **üzerine yazılır** (son alış fiyatı yöntemi, ortalama değil).
 - Stok kartı düzenlenirken `quantity` alanı formda gösterilir ama **kaydedilmez**; miktar yalnız hareketlerden gelir.
+- Düzenleme modalındaki "Açılış Stoğu & Maliyet" bölümü (miktar, Net B.Fiyat, KDV) `Açılış Stoğu` hareketinden okunur ve ona yazılır. Kartın `unit_price`'ı ise kayıttan sonra `recalculateAbsoluteStock` ile son alış fiyatından yeniden hesaplanır; bu yüzden ikisi farklı olabilir (2026-12-03 düzeltmesi: önceden form kart fiyatını gösterdiği için açılış fiyatı değişmiyor gibi görünüyordu).
 - **Mutlak Stok Motoru (`recalculateAbsoluteStock`):** Stok hareketlerinde (`stock_transactions`) herhangi bir ekleme, düzenleme veya silme yapıldığında tek merkezden (`lib/stock-ledger.ts`) çalışır:
   1. `quantity = Σ in.quantity − Σ out.quantity` mutlak bakiye olarak toplanır.
   2. Pozitif birim fiyatlı en son `in` hareketi (`tx_date DESC, created_at DESC`) bulunur ve stok para birimine çevrilerek `stocks.unit_price` alanına yazılır.
