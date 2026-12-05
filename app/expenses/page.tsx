@@ -14,6 +14,7 @@ import {
 import { logActivity } from '@/lib/audit'
 import { useAuth } from '@/lib/auth-context'
 import { useCompany } from '@/lib/company-context'
+import { getExpensePeriodKey } from '@/lib/expense-months'
 
 export type CategoryType = 'fixed' | 'variable'
 
@@ -1636,7 +1637,7 @@ export default function ExpensesPage() {
     return targetTemplates.map(tmpl => {
       // Bu ay için eşleşen bir gider var mı?
       const matchedExpense = expenses.find(e => {
-        if (!e.tx_date.startsWith(currentYearMonth)) return false
+        if (getExpensePeriodKey(e.tx_date, e.description) !== currentYearMonth) return false
         if (e.transfer_id && e.transfer_id.includes(tmpl.id)) return true
         if (e.description?.toLowerCase().includes(tmpl.title.toLowerCase())) return true
         if (e.company_id === tmpl.company_id && e.category_id === tmpl.category_id && Math.abs(e.amount - tmpl.amount) < 0.01) return true
@@ -1696,11 +1697,8 @@ export default function ExpensesPage() {
 
         // Bu geçmiş ay için ödeme var mı?
         const isPaid = expenses.some(e => {
-          const txD = e.tx_date
-          if (!txD) return false
-          const matchesDate = txD.startsWith(mKey)
-          const matchesDescMonth = e.description?.toLowerCase().includes(mLabel.toLowerCase()) || e.description?.includes(mKey)
-          if (!matchesDate && !matchesDescMonth) return false
+          if (!e.tx_date) return false
+          if (getExpensePeriodKey(e.tx_date, e.description) !== mKey) return false
 
           if (e.transfer_id && e.transfer_id.includes(tmpl.id)) return true
           if (e.description?.toLowerCase().includes(tmpl.title.toLowerCase())) return true
