@@ -10,6 +10,7 @@ import { formatMoney } from '@/lib/utils'
 import { LayoutDashboard, CreditCard, Landmark, Wallet, ArrowUpRight, ArrowDownLeft, Package, TrendingUp, TrendingDown, ChevronDown, ChevronUp, Building, Home as HomeIcon, Filter, BarChart4, ArrowUpRightFromSquare, ArrowDownRightFromSquare, Sparkles, Activity, FileText, Scale, Users, User, Building2, Search, X, Lock, Wrench, Calendar, Clock, AlertTriangle, CheckCircle2, Zap, BadgePercent, ArrowRightLeft } from 'lucide-react'
 import toast, { Toaster } from 'react-hot-toast'
 import { logActivity } from '@/lib/audit'
+import { getExpensePeriodKey } from '@/lib/expense-months'
 
 function getLocalTodayISO() {
   const now = new Date()
@@ -1751,7 +1752,7 @@ export default function Home() {
 
       const matchedExpense = expenses.find(e => {
         const txD = e.tx_date || e.created_at?.substring(0, 10)
-        if (!txD || !txD.startsWith(currentYearMonth)) return false
+        if (!txD || getExpensePeriodKey(txD, e.description) !== currentYearMonth) return false
         if (e.transfer_id && e.transfer_id.includes(tmpl.id)) return true
         if (e.description?.toLowerCase().includes(tmpl.title.toLowerCase())) return true
         if (e.company_id === tmpl.company_id && e.category_id === tmpl.category_id && Math.abs(e.amount - tmpl.amount) < 0.01) return true
@@ -1912,7 +1913,7 @@ export default function Home() {
 
         const isPaidInPastMonth = expenses.some(e => {
           const txD = e.tx_date || e.created_at?.substring(0, 10)
-          if (!txD || !txD.startsWith(mKey)) return false
+          if (!txD || getExpensePeriodKey(txD, e.description) !== mKey) return false
           if (e.transfer_id && e.transfer_id.includes(tmpl.id)) return true
           if (e.description?.toLowerCase().includes(tmpl.title.toLowerCase())) return true
           if (e.company_id === tmpl.company_id && e.category_id === tmpl.category_id && Math.abs(e.amount - tmpl.amount) < 0.01) return true
