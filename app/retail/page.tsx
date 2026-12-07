@@ -79,6 +79,20 @@ type ExternalCashInflow = {
   tx_date: string;
 }
 
+// Kasalar / Bankalar sayfasından yapılan hesaplar arası virman (mağaza gün sonu transferleri POS- ile başlar, hariç).
+// Gider değildir, kârı etkilemez; yalnızca mağaza kasasının nakit seyrini değiştirir.
+type CashRegisterTransfer = {
+  id: string;
+  description: string;
+  counterparty: string;
+  transferId: string;
+  amount: number;
+  direction: 'in' | 'out';
+}
+
+const isCashRegisterTransferTx = (tx: { transfer_id?: string | null; is_transfer?: boolean | null }) =>
+  !!tx.is_transfer && !(tx.transfer_id || '').startsWith('POS-')
+
 const isExternalCashInflowTx = (tx: { transfer_id?: string | null; is_transfer?: boolean | null; description?: string | null }) => {
   const trf = tx.transfer_id || '';
   const desc = tx.description || '';
@@ -239,6 +253,7 @@ export default function RetailPOSPage() {
   const [transfers, setTransfers] = useState<BankTransfer[]>([])
   const [deliveredTickets, setDeliveredTickets] = useState<DeliveredTicketSummary[]>([])
   const [externalCashInflows, setExternalCashInflows] = useState<ExternalCashInflow[]>([])
+  const [cashRegisterTransfers, setCashRegisterTransfers] = useState<CashRegisterTransfer[]>([])
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false)
   const [transferForm, setTransferForm] = useState({ type: 'to_bank' as 'to_bank' | 'from_bank', bankId: '', amountStr: '', description: '' })
 
@@ -799,6 +814,10 @@ export default function RetailPOSPage() {
             } else if (ext.tx_type === 'in' && isExternalCashInflowTx(ext)) {
               cashIn += Number(ext.amount || 0);
             }
+            if (isCashRegisterTransferTx(ext)) {
+              if (ext.tx_type === 'out') cashOut += Number(ext.amount || 0);
+              else cashIn += Number(ext.amount || 0);
+            }
           });
         }
       }
@@ -957,6 +976,7 @@ export default function RetailPOSPage() {
 
       // 1. Bağlı kasadan yapılan nakit çıkışlarını ve harici nakit tahsilatlarını (Müşteri cari tahsilatı vb.) ekle
       const dayExternalInflows: ExternalCashInflow[] = [];
+      const dayRegisterTransfers: CashRegisterTransfer[] = [];
       if (activeCashId) {
         const { data: extTxs } = await supabase
           .from('cash_transactions')
@@ -966,7 +986,16 @@ export default function RetailPOSPage() {
 
         if (extTxs) {
           extTxs.forEach(t => {
-            if (t.tx_type === 'out') {
+            if (isCashRegisterTransferTx(t)) {
+              dayRegisterTransfers.push({
+                id: t.id,
+                description: t.description || 'Hesaplar Arası Transfer',
+                counterparty: '',
+                transferId: t.transfer_id || '',
+                amount: Number(t.amount) || 0,
+                direction: t.tx_type === 'out' ? 'out' : 'in'
+              });
+            } else if (t.tx_type === 'out') {
               const trf = t.transfer_id || '';
               if (trf.startsWith('EXP-') || (!trf.startsWith('POS-') && !t.is_transfer)) {
                 let expTxId: string | undefined = undefined;
@@ -1002,6 +1031,28 @@ export default function RetailPOSPage() {
         }
       }
       setExternalCashInflows(dayExternalInflows);
+
+      // Virmanların karşı hesabını (hangi kasa/banka) bul
+      const trfIds = dayRegisterTransfers.map(t => t.transferId).filter(Boolean);
+      if (trfIds.length > 0) {
+        try {
+          const [{ data: cashPairs }, { data: bankPairs }, { data: cashNames }, { data: bankNames }] = await Promise.all([
+            supabase.from('cash_transactions').select('transfer_id, cash_register_id').in('transfer_id', trfIds).neq('cash_register_id', activeCashId),
+            supabase.from('bank_transactions').select('transfer_id, bank_account_id').in('transfer_id', trfIds),
+            supabase.from('cash_registers').select('id, name'),
+            supabase.from('bank_accounts').select('id, bank_name'),
+          ]);
+          dayRegisterTransfers.forEach(item => {
+            const cp = cashPairs?.find(p => p.transfer_id === item.transferId);
+            const bp = bankPairs?.find(p => p.transfer_id === item.transferId);
+            if (cp) item.counterparty = `${cashNames?.find(c => c.id === cp.cash_register_id)?.name || 'Kasa'} kasası`;
+            else if (bp) item.counterparty = bankNames?.find(b => b.id === bp.bank_account_id)?.bank_name || 'Banka';
+          });
+        } catch (e) {
+          console.error('Virman karşı hesap bilgisi alınamadı:', e);
+        }
+      }
+      setCashRegisterTransfers(dayRegisterTransfers);
 
       // 2. Genel Giderler modülünden ödenen sabit / tekrarlayan ödemeleri çek (Kredi Kartı, Banka ve Kasa)
       try {
@@ -1901,7 +1952,10 @@ export default function RetailPOSPage() {
   const grandTotalCash = retailCash + fotoCashAmount
   const grandTotalCard = retailCard + fotoCardAmount
 
-  const calculatedKasa = parseValue(openingCash) + grandTotalCash + deliveredTicketsCash + externalCashInflowsTotal - expenseCash - totalToBank + totalFromBank
+  const registerTransferOut = cashRegisterTransfers.filter(t => t.direction === 'out').reduce((sum, t) => sum + t.amount, 0)
+  const registerTransferIn = cashRegisterTransfers.filter(t => t.direction === 'in').reduce((sum, t) => sum + t.amount, 0)
+
+  const calculatedKasa = parseValue(openingCash) + grandTotalCash + deliveredTicketsCash + externalCashInflowsTotal - expenseCash - totalToBank + totalFromBank - registerTransferOut + registerTransferIn
 
   const saveDayData = async () => {
     const externalExpenseCardCheck = rows
@@ -2716,7 +2770,7 @@ export default function RetailPOSPage() {
           {/* KASA */}
           <div 
             className="flex items-center gap-1.5 bg-indigo-950/30 border border-indigo-500/30 px-2 py-1 rounded-lg" 
-            title={`Dünden Devir: ${openingCash || '0,00'} ₺\nNakit Giriş: ${formatMoney(grandTotalCash + deliveredTicketsCash + externalCashInflowsTotal, 'TRY').formatted} (Mağaza: ${formatMoney(grandTotalCash, 'TRY').formatted} + Servis: ${formatMoney(deliveredTicketsCash, 'TRY').formatted}${externalCashInflowsTotal > 0 ? ` + Cari Tahsilat: ${formatMoney(externalCashInflowsTotal, 'TRY').formatted}` : ''})\nNakit Gider: ${formatMoney(expenseCash, 'TRY').formatted}\nKasa Sonu: ${formatMoney(calculatedKasa, 'TRY').formatted}`}
+            title={`Dünden Devir: ${openingCash || '0,00'} ₺\nNakit Giriş: ${formatMoney(grandTotalCash + deliveredTicketsCash + externalCashInflowsTotal, 'TRY').formatted} (Mağaza: ${formatMoney(grandTotalCash, 'TRY').formatted} + Servis: ${formatMoney(deliveredTicketsCash, 'TRY').formatted}${externalCashInflowsTotal > 0 ? ` + Cari Tahsilat: ${formatMoney(externalCashInflowsTotal, 'TRY').formatted}` : ''})\nNakit Gider: ${formatMoney(expenseCash, 'TRY').formatted}${registerTransferOut + registerTransferIn > 0 ? `\nKasa Virmanı: -${formatMoney(registerTransferOut, 'TRY').formatted} / +${formatMoney(registerTransferIn, 'TRY').formatted}` : ''}\nKasa Sonu: ${formatMoney(calculatedKasa, 'TRY').formatted}`}
           >
             <span className="text-slate-400 font-sans font-bold text-[9px] uppercase">Kasa:</span>
             <span className="text-indigo-400 font-black text-xs font-mono">{formatMoney(calculatedKasa, 'TRY').formatted}</span>
@@ -3089,14 +3143,36 @@ export default function RetailPOSPage() {
                     {isCategoryCollapsed('transfers') ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
                   </div>
                   <ArrowRightLeft size={12} className="text-indigo-400" />
-                  <span className="truncate">Günün Banka Hareketleri</span>
+                  <span className="truncate">Günün Banka / Kasa Hareketleri</span>
                 </div>
-                <span className="bg-slate-900 px-1.5 py-0.5 rounded text-[9px] text-slate-400 border border-slate-700">{transfers.length} İşlem</span>
+                <span className="bg-slate-900 px-1.5 py-0.5 rounded text-[9px] text-slate-400 border border-slate-700">{transfers.length + cashRegisterTransfers.length} İşlem</span>
               </div>
               
               {!isCategoryCollapsed('transfers') && (
                 <div className="flex-1 overflow-y-auto custom-scrollbar p-1.5 flex flex-col relative max-h-[240px]">
-                  {transfers.length === 0 ? (
+                  {cashRegisterTransfers.length > 0 && (
+                    <div className="flex flex-col gap-1.5 mb-1.5">
+                      {cashRegisterTransfers.map(t => {
+                        const isOut = t.direction === 'out'
+                        return (
+                          <div key={t.id} className="flex justify-between items-center bg-[#0a0f1d] border border-slate-700/50 p-2 rounded-md" title="Kasalar/Bankalar sayfasından yapılan virman. Gider değildir, kârı etkilemez. Düzenlemek için ilgili sayfayı kullanın.">
+                            <div className="flex flex-col flex-1 min-w-0 pr-2">
+                              <span className="text-[10px] text-slate-200 font-bold truncate flex items-center gap-1.5">
+                                {t.counterparty || 'Hesaplar Arası Transfer'}
+                                <span className="bg-slate-700/40 text-slate-300 border border-slate-600/50 px-1.5 py-[1px] rounded text-[8px] font-bold uppercase tracking-wider shrink-0">Virman</span>
+                              </span>
+                              <span className="text-[9px] text-slate-500 truncate mt-0.5">{t.description}</span>
+                            </div>
+                            <div className="flex flex-col items-end shrink-0">
+                              <span className={`text-[9px] font-bold font-mono ${isOut ? 'text-indigo-400' : 'text-amber-400'}`}>{isOut ? 'Kasadan Çıkış' : 'Kasaya Giriş'}</span>
+                              <span className={`text-[11px] font-mono font-black ${isOut ? 'text-indigo-400' : 'text-amber-400'}`}>{formatMoney(t.amount, 'TRY').formatted}</span>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                  {transfers.length === 0 && cashRegisterTransfers.length === 0 ? (
                     <div className="flex-1 flex flex-col items-center justify-center p-4 border border-dashed border-slate-700/60 rounded-lg bg-slate-800/10 text-slate-500 shadow-inner m-1">
                        <ArrowRightLeft size={24} className="mb-2 opacity-50 text-slate-400" />
                        <p className="text-[10px] font-bold text-slate-400 text-center">Bugün banka/kasa<br/>işlemi bulunmuyor.</p>
