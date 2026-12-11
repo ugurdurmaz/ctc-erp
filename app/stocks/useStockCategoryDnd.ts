@@ -61,6 +61,8 @@ export function useStockCategoryDnd({ stocks, selectedIds, isCategoryOpen, openC
       onDragOver: (e: DragEvent) => {
         if (!e.dataTransfer.types.includes(DRAG_MIME)) return
         e.preventDefault()
+        // İç içe hedeflerde (kategori bloğu > alt kategori bloğu) en içteki kazanır.
+        e.stopPropagation()
         e.dataTransfer.dropEffect = 'move'
         if (overKey !== key) {
           setOverKey(key)
@@ -78,6 +80,7 @@ export function useStockCategoryDnd({ stocks, selectedIds, isCategoryOpen, openC
       },
       onDrop: (e: DragEvent) => {
         e.preventDefault()
+        e.stopPropagation()
         clearTimer()
         setOverKey(null)
         const raw = e.dataTransfer.getData(DRAG_MIME)

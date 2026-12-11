@@ -3756,11 +3756,14 @@ export default function StocksPage() {
                     : !!openCategories[catGroup.name];
 
                 return (
-                  <div key={catGroup.name} className="border-b border-slate-800/80 last:border-b-0">
+                  <div
+                    key={catGroup.name}
+                    {...stockDnd.targetDragProps(catGroup.name, null)}
+                    className={`border-b border-slate-800/80 last:border-b-0 ${stockDnd.overKey === targetKey(catGroup.name, null) ? 'outline outline-2 -outline-offset-2 outline-indigo-400 bg-indigo-900/20' : ''}`}
+                  >
                     {/* KATEGORİ BAŞLIĞI (Akordeon) */}
                     <div
                       onClick={() => toggleCategory(catGroup.name)}
-                      {...stockDnd.targetDragProps(catGroup.name, null)}
                       className={`sticky top-0 bg-[#0a0f1d]/95 backdrop-blur-md px-3 py-2 border-b border-slate-800/80 z-10 flex items-center justify-between cursor-pointer hover:bg-slate-800/60 transition-colors select-none group ${stockDnd.overKey === targetKey(catGroup.name, null) ? 'ring-2 ring-inset ring-indigo-400 bg-indigo-900/40' : ''}`}
                     >
                       <div className="flex items-center gap-2 min-w-0 pr-2">
@@ -3792,12 +3795,15 @@ export default function StocksPage() {
                           const hasSubHeader = !!subGroup.name;
 
                           return (
-                            <div key={subKey} className="border-b border-slate-800/40 last:border-b-0">
+                            <div
+                              key={subKey}
+                              {...stockDnd.targetDragProps(catGroup.name, subGroup.name || null)}
+                              className={`border-b border-slate-800/40 last:border-b-0 ${stockDnd.overKey === targetKey(catGroup.name, subGroup.name || null) ? `outline outline-2 -outline-offset-2 ${hasSubHeader ? 'outline-teal-400 bg-teal-900/20' : 'outline-indigo-400 bg-indigo-900/20'}` : ''}`}
+                            >
                               {/* ALT KATEGORİ BAŞLIĞI (Eğer tanımlıysa) */}
                               {hasSubHeader && (
                                 <div
                                   onClick={() => toggleSubCategory(subKey)}
-                                  {...stockDnd.targetDragProps(catGroup.name, subGroup.name)}
                                   className={`bg-[#080d19] px-3 py-1.5 border-b border-slate-800/30 flex items-center justify-between cursor-pointer hover:bg-slate-800/40 transition-colors select-none group/sub ${stockDnd.overKey === targetKey(catGroup.name, subGroup.name) ? 'ring-2 ring-inset ring-teal-400 bg-teal-900/30' : ''}`}
                                 >
                                   <div className="flex items-center gap-1.5 pl-3 min-w-0 pr-2">
