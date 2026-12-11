@@ -7,6 +7,7 @@ import { useCompany } from '@/lib/company-context'
 import { formatMoney } from '@/lib/utils'
 import { useStockCategoryDnd, targetKey, ROOT_KEY, UNCATEGORIZED_LABEL } from './useStockCategoryDnd'
 import SubGroupManager from './SubGroupManager'
+import { remap as remapCategoryPath } from './stockCategoryMove'
 import { deleteSubGroupsOf, getSubGroupOptions, parseSubGroup, renameParentOfSubGroups, SUB_GROUP_PREFIX, type SubGroupDef } from './stockSubGroups'
 import { recalculateAbsoluteStock as recalculateStockLedger } from '@/lib/stock-ledger'
 import { normalizeBarcode, validateBarcode, findBarcodeConflict, matchesBarcodeExactly, barcodeContains } from '@/lib/barcode'
@@ -3243,6 +3244,30 @@ export default function StocksPage() {
     });
   };
 
+  // Taşınan kategori/alt kategori/alt grup ve altındakiler yeni konumda da aynı açık/kapalı durumda kalır.
+  // Kategori: openCategories[ad] (varsayılan kapalı); alt seviye: collapsedSubCategories['kat__alt(__grup)'] (varsayılan açık).
+  function carryAccordionState(source: string[], target: string[]) {
+    const cat = groupedHierarchy.find(c => c.name === source[0]);
+    if (!cat) return;
+    const paths: string[][] = [[cat.name]];
+    cat.subGroups.filter(sg => sg.name && sg.name !== 'Diğer / Genel').forEach(sg => {
+      paths.push([cat.name, sg.name]);
+      groupBySubGroup(sg.items, sg.emptyGroups).filter(g => g.name).forEach(g => paths.push([cat.name, sg.name, g.name]));
+    });
+    const isOpen = (p: string[]) => (p.length === 1 ? !!openCategories[p[0]] : !collapsedSubCategories[p.join('__')]);
+    const nextCats = { ...openCategories };
+    const nextSubs = { ...collapsedSubCategories };
+    paths.filter(p => source.every((seg, i) => p[i] === seg)).forEach(p => {
+      const open = isOpen(p);
+      const np = remapCategoryPath(p, source, target) as string[];
+      if (np.length === 1) nextCats[np[0]] = open;
+      else if (np.length <= 3) nextSubs[np.join('__')] = !open;
+    });
+    setOpenCategories(nextCats);
+    setCollapsedSubCategories(nextSubs);
+    saveAccordionState(selectedWarehouseId, nextCats, nextSubs);
+  }
+
   const stockDnd = useStockCategoryDnd({
     stocks: allStocks,
     selectedIds: selectedStockIds,
@@ -3257,6 +3282,7 @@ export default function StocksPage() {
       saveAccordionState(selectedWarehouseId, next, collapsedSubCategories);
       return next;
     }),
+    onNodeMoved: carryAccordionState,
     onMoved: () => {
       setSelectedStockIds([]);
       fetchAllStocks();

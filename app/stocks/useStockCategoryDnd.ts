@@ -21,6 +21,7 @@ type Options = {
   openCategory: (catName: string) => void
   requestConfirm: (title: string, message: string, onConfirm: () => Promise<void>) => void
   onMoved: () => void
+  onNodeMoved?: (source: CategoryPath, target: CategoryPath) => void
 }
 
 const errMsg = (err: unknown) => (err instanceof Error ? err.message : String((err as { message?: string })?.message ?? err))
@@ -44,7 +45,7 @@ type DropSpec = {
   autoOpenCat?: string
 }
 
-export function useStockCategoryDnd({ stocks, selectedIds, warehouseId, isCategoryOpen, openCategory, requestConfirm, onMoved }: Options) {
+export function useStockCategoryDnd({ stocks, selectedIds, warehouseId, isCategoryOpen, openCategory, requestConfirm, onMoved, onNodeMoved }: Options) {
   const [draggingIds, setDraggingIds] = useState<string[]>([])
   const [draggingNode, setDraggingNode] = useState<CategoryPath | null>(null)
   const [overKey, setOverKey] = useState<string | null>(null)
@@ -154,6 +155,7 @@ export function useStockCategoryDnd({ stocks, selectedIds, warehouseId, isCatego
         async () => {
           try {
             await applyCategoryMove(warehouseId, plan)
+            onNodeMoved?.(source, target)
             toast.success(`${name} → ${moved}`)
           } catch (err) {
             console.error('Kategori taşıma hatası:', err)

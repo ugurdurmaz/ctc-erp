@@ -35,7 +35,7 @@ export function isValidDrop(source: CategoryPath, target: CategoryPath) {
   return true
 }
 
-function remap(path: (string | null)[], source: CategoryPath, target: CategoryPath) {
+export function remap(path: (string | null)[], source: CategoryPath, target: CategoryPath) {
   const next = [...target, source[source.length - 1], ...path.slice(source.length)]
   while (next.length > 0 && !next[next.length - 1]) next.pop()
   return next
