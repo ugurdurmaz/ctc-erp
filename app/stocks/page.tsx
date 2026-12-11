@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetch-all'
 import { useCompany } from '@/lib/company-context'
 import { formatMoney } from '@/lib/utils'
-import { useStockCategoryDnd, targetKey } from './useStockCategoryDnd'
+import { useStockCategoryDnd, targetKey, ROOT_KEY, UNCATEGORIZED_LABEL } from './useStockCategoryDnd'
 import SubGroupManager from './SubGroupManager'
 import { deleteSubGroupsOf, getSubGroupOptions, parseSubGroup, renameParentOfSubGroups, SUB_GROUP_PREFIX, type SubGroupDef } from './stockSubGroups'
 import { recalculateAbsoluteStock as recalculateStockLedger } from '@/lib/stock-ledger'
@@ -3219,6 +3219,11 @@ export default function StocksPage() {
   const stockDnd = useStockCategoryDnd({
     stocks: allStocks,
     selectedIds: selectedStockIds,
+    warehouseId: selectedWarehouseId,
+    requestConfirm: (title, message, onConfirm) => setConfirmDialog({
+      isOpen: true, title, message, confirmText: 'Evet, Taşı', cancelText: 'Vazgeç', isDanger: false,
+      onConfirm: async () => { setConfirmDialog(prev => ({ ...prev, isOpen: false })); await onConfirm() },
+    }),
     isCategoryOpen: (catName) => !!openCategories[catName],
     openCategory: (catName) => setOpenCategories(prev => {
       const next = { ...prev, [catName]: true };
@@ -3228,6 +3233,7 @@ export default function StocksPage() {
     onMoved: () => {
       setSelectedStockIds([]);
       fetchAllStocks();
+      if (selectedWarehouseId) fetchCategories(selectedWarehouseId);
     },
   });
 
@@ -3774,7 +3780,16 @@ export default function StocksPage() {
                 <p className="text-[9px] mt-1 text-slate-500">Lütfen arama kelimenizi veya filtrelerinizi değiştirin.</p>
               </div>
             ) : (
-              groupedHierarchy.map((catGroup) => {
+              <>
+              {stockDnd.draggingNode && stockDnd.draggingNode.length > 1 && (
+                <div
+                  {...stockDnd.rootDropProps()}
+                  className={`sticky top-0 z-20 m-2 px-3 py-3 rounded-lg border-2 border-dashed bg-[#0a0f1d]/95 backdrop-blur-md text-center text-[11px] font-semibold transition-colors ${stockDnd.overKey === ROOT_KEY ? 'border-amber-400 bg-amber-900/30 text-amber-200' : 'border-slate-600 text-slate-400'}`}
+                >
+                  Buraya bırak → &quot;{stockDnd.draggingNode[stockDnd.draggingNode.length - 1]}&quot; ana kategori olsun
+                </div>
+              )}
+              {groupedHierarchy.map((catGroup) => {
                 const isSearchActive = searchTerm.trim().length > 0;
                 const isCatOpen = isSearchActive
                   ? true
@@ -3796,6 +3811,8 @@ export default function StocksPage() {
                     {/* KATEGORİ BAŞLIĞI (Akordeon) */}
                     <div
                       onClick={() => toggleCategory(catGroup.name)}
+                      {...(catGroup.name !== UNCATEGORIZED_LABEL ? stockDnd.nodeDragProps([catGroup.name]) : {})}
+                      title={catGroup.name !== UNCATEGORIZED_LABEL ? 'Kategoriyi ürünleriyle birlikte taşımak için sürükleyin' : undefined}
                       className={`sticky top-0 bg-[#0a0f1d]/95 backdrop-blur-md px-3 py-2 border-b border-slate-800/80 z-10 flex items-center justify-between cursor-pointer hover:bg-slate-800/60 transition-colors select-none group ${stockDnd.overKey === targetKey(catGroup.name, null) ? 'ring-2 ring-inset ring-indigo-400 bg-indigo-900/40' : ''}`}
                     >
                       <div className="flex items-center gap-2 min-w-0 pr-2">
@@ -3836,6 +3853,8 @@ export default function StocksPage() {
                               {hasSubHeader && (
                                 <div
                                   onClick={() => toggleSubCategory(subKey)}
+                                  {...(catGroup.name !== UNCATEGORIZED_LABEL && subGroup.name !== 'Diğer / Genel' ? { ...stockDnd.nodeDragProps([catGroup.name, subGroup.name]), ...stockDnd.headerDropProps(catGroup.name, subGroup.name) } : {})}
+                                  title={subGroup.name !== 'Diğer / Genel' ? 'Alt kategoriyi ürünleriyle birlikte taşımak için sürükleyin' : undefined}
                                   className={`bg-[#080d19] px-3 py-1.5 border-b border-slate-800/30 flex items-center justify-between cursor-pointer hover:bg-slate-800/40 transition-colors select-none group/sub ${stockDnd.overKey === targetKey(catGroup.name, subGroup.name) ? 'ring-2 ring-inset ring-teal-400 bg-teal-900/30' : ''}`}
                                 >
                                   <div className="flex items-center gap-1.5 pl-3 min-w-0 pr-2">
@@ -3869,6 +3888,8 @@ export default function StocksPage() {
                                   {ssg.name && (
                                     <div
                                       onClick={() => toggleSubCategory(ssgKey)}
+                                      {...(hasSubHeader && subGroup.name !== 'Diğer / Genel' ? { ...stockDnd.nodeDragProps([catGroup.name, subGroup.name, ssg.name]), ...stockDnd.headerDropProps(catGroup.name, subGroup.name, ssg.name) } : {})}
+                                      title="Alt grubu ürünleriyle birlikte taşımak için sürükleyin"
                                       className="bg-[#070b16] pl-8 pr-3 py-1 flex items-center justify-between cursor-pointer hover:bg-slate-800/40 transition-colors select-none group/ssg"
                                     >
                                       <div className="flex items-center gap-1.5 min-w-0 pr-2">
@@ -4003,7 +4024,8 @@ export default function StocksPage() {
                     )}
                   </div>
                 );
-              })
+              })}
+              </>
             )}
           </div>
 

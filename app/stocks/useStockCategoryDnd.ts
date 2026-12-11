@@ -2,10 +2,13 @@ import { useRef, useState, type DragEvent } from 'react'
 import toast from 'react-hot-toast'
 import { supabase } from '@/lib/supabase'
 import { logActivity } from '@/lib/audit'
+import { applyCategoryMove, isValidDrop, pathLabel, planCategoryMove, type CategoryPath } from './stockCategoryMove'
 
 export const UNCATEGORIZED_LABEL = 'Kategorisiz'
 const OTHER_SUB_LABEL = 'Diğer / Genel'
 const DRAG_MIME = 'application/x-ctc-stock-ids'
+const NODE_MIME = 'application/x-ctc-stock-category'
+export const ROOT_KEY = '__ROOT__'
 const AUTO_OPEN_DELAY_MS = 600
 
 type MovableStock = { id: string; name: string; category?: string | null; sub_category?: string | null; sub_sub_category?: string | null }
@@ -13,10 +16,14 @@ type MovableStock = { id: string; name: string; category?: string | null; sub_ca
 type Options = {
   stocks: MovableStock[]
   selectedIds: string[]
+  warehouseId: string | null
   isCategoryOpen: (catName: string) => boolean
   openCategory: (catName: string) => void
+  requestConfirm: (title: string, message: string, onConfirm: () => Promise<void>) => void
   onMoved: () => void
 }
+
+const errMsg = (err: unknown) => (err instanceof Error ? err.message : String((err as { message?: string })?.message ?? err))
 
 // Liste başlıklarındaki adı DB değerine çevirir: "Kategorisiz" → null, "Diğer / Genel" / boş → alt kategori yok.
 // Kategori veya alt kategoriye bırakılan ürünün alt grubu (3. seviye) temizlenir.
@@ -30,14 +37,29 @@ export function targetKey(catName: string, subName: string | null, groupName: st
   return `${catName}__${subName ?? ''}__${groupName ?? ''}`
 }
 
-export function useStockCategoryDnd({ stocks, selectedIds, isCategoryOpen, openCategory, onMoved }: Options) {
+type DropSpec = {
+  key: string
+  productTarget: [string, string | null, string | null] | null
+  nodeTarget: CategoryPath | null
+  autoOpenCat?: string
+}
+
+export function useStockCategoryDnd({ stocks, selectedIds, warehouseId, isCategoryOpen, openCategory, requestConfirm, onMoved }: Options) {
   const [draggingIds, setDraggingIds] = useState<string[]>([])
+  const [draggingNode, setDraggingNode] = useState<CategoryPath | null>(null)
   const [overKey, setOverKey] = useState<string | null>(null)
   const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const clearTimer = () => {
     if (openTimer.current) clearTimeout(openTimer.current)
     openTimer.current = null
+  }
+
+  const resetDrag = () => {
+    setDraggingIds([])
+    setDraggingNode(null)
+    setOverKey(null)
+    clearTimer()
   }
 
   const itemDragProps = (stockId: string) => ({
@@ -49,45 +71,99 @@ export function useStockCategoryDnd({ stocks, selectedIds, isCategoryOpen, openC
       e.dataTransfer.effectAllowed = 'move'
       setDraggingIds(ids)
     },
-    onDragEnd: () => {
-      setDraggingIds([])
-      setOverKey(null)
+    onDragEnd: resetDrag,
+  })
+
+  // Kategori / alt kategori / alt grup başlığı: içindeki ürünlerle birlikte sürüklenir.
+  const nodeDragProps = (path: CategoryPath) => ({
+    draggable: true,
+    onDragStart: (e: DragEvent) => {
+      e.stopPropagation()
+      e.dataTransfer.setData(NODE_MIME, JSON.stringify(path))
+      e.dataTransfer.effectAllowed = 'move'
+      setDraggingNode(path)
+    },
+    onDragEnd: resetDrag,
+  })
+
+  // Bu hedef sürüklenen şeyi kabul etmiyorsa olay üst hedefe kabarır (iç içe hedeflerde en içteki uygun olan kazanır).
+  const accepts = (e: DragEvent, spec: DropSpec) => {
+    const types = e.dataTransfer.types
+    if (types.includes(DRAG_MIME)) return !!spec.productTarget
+    if (types.includes(NODE_MIME)) return !!spec.nodeTarget && !!draggingNode && isValidDrop(draggingNode, spec.nodeTarget)
+    return false
+  }
+
+  const dropProps = (spec: DropSpec) => ({
+    onDragOver: (e: DragEvent) => {
+      if (!accepts(e, spec)) return
+      e.preventDefault()
+      e.stopPropagation()
+      e.dataTransfer.dropEffect = 'move'
+      if (overKey === spec.key) return
+      setOverKey(spec.key)
       clearTimer()
+      // Kapalı kategori başlığında bekletince açılır, alt seviyelere bırakılabilir.
+      const cat = spec.autoOpenCat
+      if (cat && !isCategoryOpen(cat)) openTimer.current = setTimeout(() => openCategory(cat), AUTO_OPEN_DELAY_MS)
+    },
+    onDragLeave: (e: DragEvent) => {
+      if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
+      if (overKey === spec.key) setOverKey(null)
+      clearTimer()
+    },
+    onDrop: (e: DragEvent) => {
+      if (!accepts(e, spec)) return
+      e.preventDefault()
+      e.stopPropagation()
+      const rawIds = e.dataTransfer.getData(DRAG_MIME)
+      const rawNode = e.dataTransfer.getData(NODE_MIME)
+      resetDrag()
+      if (rawIds && spec.productTarget) void moveStocks(JSON.parse(rawIds) as string[], ...spec.productTarget)
+      else if (rawNode && spec.nodeTarget) void moveNode(JSON.parse(rawNode) as CategoryPath, spec.nodeTarget)
     },
   })
 
-  const targetDragProps = (catName: string, subName: string | null, groupName: string | null = null) => {
-    const key = targetKey(catName, subName, groupName)
-    return {
-      onDragOver: (e: DragEvent) => {
-        if (!e.dataTransfer.types.includes(DRAG_MIME)) return
-        e.preventDefault()
-        // İç içe hedeflerde (kategori bloğu > alt kategori bloğu) en içteki kazanır.
-        e.stopPropagation()
-        e.dataTransfer.dropEffect = 'move'
-        if (overKey !== key) {
-          setOverKey(key)
-          clearTimer()
-          // Kapalı kategori başlığında bekletince açılır, alt kategorilere bırakılabilir.
-          if (subName === null && !isCategoryOpen(catName)) {
-            openTimer.current = setTimeout(() => openCategory(catName), AUTO_OPEN_DELAY_MS)
+  // Kategori / alt kategori / alt grup bloğu: ürün bırakılır; kategori bloğuna başlık da bırakılır.
+  const targetDragProps = (catName: string, subName: string | null, groupName: string | null = null) => dropProps({
+    key: targetKey(catName, subName, groupName),
+    productTarget: [catName, subName, groupName],
+    nodeTarget: subName === null && catName !== UNCATEGORIZED_LABEL ? [catName] : null,
+    autoOpenCat: subName === null ? catName : undefined,
+  })
+
+  // Alt kategori / alt grup başlığı: sürüklenen başlık bunun altına girer.
+  const headerDropProps = (catName: string, subName: string, groupName: string | null = null) => dropProps({
+    key: targetKey(catName, subName, groupName),
+    productTarget: null,
+    nodeTarget: groupName ? [catName, subName, groupName] : [catName, subName],
+  })
+
+  const rootDropProps = () => dropProps({ key: ROOT_KEY, productTarget: null, nodeTarget: [] })
+
+  async function moveNode(source: CategoryPath, target: CategoryPath) {
+    if (!warehouseId) return
+    try {
+      const plan = await planCategoryMove(warehouseId, source, target)
+      const name = source[source.length - 1]
+      const moved = pathLabel([...target, name])
+      requestConfirm('Kategoriyi Taşı',
+        `"${pathLabel(source)}" ve içindeki ${plan.stockCount} ürün taşınacak. Yeni konum: ${moved}. ` +
+        (target.length === 0 ? 'Ana kategori olacak; altındaki seviyeler bir üst seviyeye çıkar.' : 'Altındaki seviyeler de birlikte taşınır.') +
+        ' Aynı adlı hedef varsa içerikler birleşir.',
+        async () => {
+          try {
+            await applyCategoryMove(warehouseId, plan)
+            toast.success(`${name} → ${moved}`)
+          } catch (err) {
+            console.error('Kategori taşıma hatası:', err)
+            toast.error('Kategori taşınamadı (kısmen uygulanmış olabilir, listeyi kontrol edin): ' + errMsg(err))
           }
-        }
-      },
-      onDragLeave: (e: DragEvent) => {
-        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
-        if (overKey === key) setOverKey(null)
-        clearTimer()
-      },
-      onDrop: (e: DragEvent) => {
-        e.preventDefault()
-        e.stopPropagation()
-        clearTimer()
-        setOverKey(null)
-        const raw = e.dataTransfer.getData(DRAG_MIME)
-        setDraggingIds([])
-        if (raw) void moveStocks(JSON.parse(raw) as string[], catName, subName, groupName)
-      },
+          onMoved()
+        })
+    } catch (err) {
+      console.error('Kategori taşıma planı hatası:', err)
+      toast.error(errMsg(err))
     }
   }
 
@@ -116,5 +192,5 @@ export function useStockCategoryDnd({ stocks, selectedIds, isCategoryOpen, openC
     onMoved()
   }
 
-  return { draggingIds, overKey, itemDragProps, targetDragProps }
+  return { draggingIds, draggingNode, overKey, itemDragProps, nodeDragProps, targetDragProps, headerDropProps, rootDropProps }
 }
