@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetch-all'
 import { useCompany } from '@/lib/company-context'
 import { formatMoney } from '@/lib/utils'
+import { useStockCategoryDnd, targetKey } from './useStockCategoryDnd'
 import { recalculateAbsoluteStock as recalculateStockLedger } from '@/lib/stock-ledger'
 import { normalizeBarcode, validateBarcode, findBarcodeConflict, matchesBarcodeExactly, barcodeContains } from '@/lib/barcode'
 import BarcodeField from '@/app/components/BarcodeField'
@@ -3183,6 +3184,21 @@ export default function StocksPage() {
     });
   };
 
+  const stockDnd = useStockCategoryDnd({
+    stocks: allStocks,
+    selectedIds: selectedStockIds,
+    isCategoryOpen: (catName) => !!openCategories[catName],
+    openCategory: (catName) => setOpenCategories(prev => {
+      const next = { ...prev, [catName]: true };
+      saveAccordionState(selectedWarehouseId, next, collapsedSubCategories);
+      return next;
+    }),
+    onMoved: () => {
+      setSelectedStockIds([]);
+      fetchAllStocks();
+    },
+  });
+
   const isAllOpen = groupedHierarchy.length > 0 && groupedHierarchy.every(g => !!openCategories[g.name]);
 
   const toggleAll = () => {
@@ -3744,7 +3760,8 @@ export default function StocksPage() {
                     {/* KATEGORİ BAŞLIĞI (Akordeon) */}
                     <div
                       onClick={() => toggleCategory(catGroup.name)}
-                      className="sticky top-0 bg-[#0a0f1d]/95 backdrop-blur-md px-3 py-2 border-b border-slate-800/80 z-10 flex items-center justify-between cursor-pointer hover:bg-slate-800/60 transition-colors select-none group"
+                      {...stockDnd.targetDragProps(catGroup.name, null)}
+                      className={`sticky top-0 bg-[#0a0f1d]/95 backdrop-blur-md px-3 py-2 border-b border-slate-800/80 z-10 flex items-center justify-between cursor-pointer hover:bg-slate-800/60 transition-colors select-none group ${stockDnd.overKey === targetKey(catGroup.name, null) ? 'ring-2 ring-inset ring-indigo-400 bg-indigo-900/40' : ''}`}
                     >
                       <div className="flex items-center gap-2 min-w-0 pr-2">
                         <span className="text-slate-500 group-hover:text-indigo-400 transition-transform">
@@ -3780,7 +3797,8 @@ export default function StocksPage() {
                               {hasSubHeader && (
                                 <div
                                   onClick={() => toggleSubCategory(subKey)}
-                                  className="bg-[#080d19] px-3 py-1.5 border-b border-slate-800/30 flex items-center justify-between cursor-pointer hover:bg-slate-800/40 transition-colors select-none group/sub"
+                                  {...stockDnd.targetDragProps(catGroup.name, subGroup.name)}
+                                  className={`bg-[#080d19] px-3 py-1.5 border-b border-slate-800/30 flex items-center justify-between cursor-pointer hover:bg-slate-800/40 transition-colors select-none group/sub ${stockDnd.overKey === targetKey(catGroup.name, subGroup.name) ? 'ring-2 ring-inset ring-teal-400 bg-teal-900/30' : ''}`}
                                 >
                                   <div className="flex items-center gap-1.5 pl-3 min-w-0 pr-2">
                                     <span className="text-slate-500 group-hover/sub:text-teal-400 transition-transform">
@@ -3815,9 +3833,10 @@ export default function StocksPage() {
                                         }}
                                         onMouseEnter={() => setHoveredStockId(item.id)}
                                         onMouseLeave={() => setHoveredStockId(prev => (prev === item.id ? null : prev))}
-                                        title={`${item.name} - Stok Kartını Düzenlemek için F2'ye basın`}
+                                        {...stockDnd.itemDragProps(item.id)}
+                                        title={`${item.name} - Stok Kartını Düzenlemek için F2'ye basın • Başka kategoriye taşımak için sürükleyin`}
                                         style={{ animation: 'fadeSlideRight 0.25s both', animationDelay: `${Math.min(idx * 0.02, 0.3)}s` }}
-                                        className={`group/item flex items-center justify-between text-[11px] py-2 px-3 ${hasSubHeader ? 'pl-7' : 'pl-4'} cursor-pointer transition-colors ${isSelected ? 'bg-indigo-900/30 border-l-2 border-l-indigo-400' : 'hover:bg-slate-800/30'} ${item.quantity <= 0 ? 'opacity-60 bg-rose-950/5' : ''}`}
+                                        className={`group/item flex items-center justify-between text-[11px] py-2 px-3 ${hasSubHeader ? 'pl-7' : 'pl-4'} cursor-pointer transition-colors ${isSelected ? 'bg-indigo-900/30 border-l-2 border-l-indigo-400' : 'hover:bg-slate-800/30'} ${item.quantity <= 0 ? 'opacity-60 bg-rose-950/5' : ''} ${stockDnd.draggingIds.includes(item.id) ? 'opacity-40' : ''}`}
                                       >
                                         <div className="flex items-center gap-1.5 min-w-0 pr-2 flex-1">
                                           <input
