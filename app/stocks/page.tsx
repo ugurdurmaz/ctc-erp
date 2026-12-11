@@ -6,6 +6,8 @@ import { fetchAllRows } from '@/lib/fetch-all'
 import { useCompany } from '@/lib/company-context'
 import { formatMoney } from '@/lib/utils'
 import { useStockCategoryDnd, targetKey } from './useStockCategoryDnd'
+import SubGroupManager from './SubGroupManager'
+import { deleteSubGroupsOf, getSubGroupOptions, parseSubGroup, renameParentOfSubGroups, SUB_GROUP_PREFIX, type SubGroupDef } from './stockSubGroups'
 import { recalculateAbsoluteStock as recalculateStockLedger } from '@/lib/stock-ledger'
 import { normalizeBarcode, validateBarcode, findBarcodeConflict, matchesBarcodeExactly, barcodeContains } from '@/lib/barcode'
 import BarcodeField from '@/app/components/BarcodeField'
@@ -42,6 +44,7 @@ type StockItem = {
   retail_price?: number | null
   category: string
   sub_category: string
+  sub_sub_category?: string | null
   currency: 'TRY' | 'USD' | 'EUR'
   unit: string
   quantity: number
@@ -375,6 +378,7 @@ export default function StocksPage() {
 
   const [categories, setCategories] = useState<StockCategory[]>([])
   const [subCategories, setSubCategories] = useState<{ id: string; category: string; name: string }[]>([])
+  const [subGroupDefs, setSubGroupDefs] = useState<SubGroupDef[]>([])
   const [manageCatExpanded, setManageCatExpanded] = useState<Record<string, boolean>>({})
   const [newCatNameInput, setNewCatNameInput] = useState('')
   const [newSubCatInputs, setNewSubCatInputs] = useState<Record<string, string>>({})
@@ -483,6 +487,7 @@ export default function StocksPage() {
   const [retailPrice, setRetailPrice] = useState('')
   const [category, setCategory] = useState('')
   const [subCategory, setSubCategory] = useState('')
+  const [subSubCategory, setSubSubCategory] = useState('')
   const [currency, setCurrency] = useState<'TRY' | 'USD' | 'EUR'>('TRY')
   const [unit, setUnit] = useState('Adet')
   const [quantity, setQuantity] = useState('')
@@ -705,8 +710,12 @@ export default function StocksPage() {
       if (error) throw error
       const main: StockCategory[] = []
       const subs: { id: string; category: string; name: string }[] = []
+      const groups: SubGroupDef[] = []
         ; (data || []).forEach(item => {
-          if (item.name && item.name.startsWith('SUB::')) {
+          if (item.name && item.name.startsWith(SUB_GROUP_PREFIX)) {
+            const parsed = parseSubGroup(item)
+            if (parsed) groups.push(parsed)
+          } else if (item.name && item.name.startsWith('SUB::')) {
             const parts = item.name.split('::')
             if (parts.length >= 3) {
               subs.push({
@@ -721,6 +730,7 @@ export default function StocksPage() {
         })
       setCategories(main)
       setSubCategories(subs)
+      setSubGroupDefs(groups)
     } catch (err) { console.error(err) }
   }
 
@@ -1412,6 +1422,7 @@ export default function StocksPage() {
       for (const s of subsToUpdate) {
         await supabase.from('stock_categories').update({ name: `SUB::${trimmed}::${s.name}` }).eq('id', s.id)
       }
+      await renameParentOfSubGroups(subGroupDefs, { category: oldCat.name }, { category: trimmed })
 
       // Ürünlerdeki kategori ismini güncelle
       await supabase.from('stocks').update({ category: trimmed }).eq('category', oldCat.name).eq('warehouse_id', selectedWarehouseId)
@@ -1439,7 +1450,8 @@ export default function StocksPage() {
         setConfirmDialog(prev => ({ ...prev, isOpen: false }))
         try {
           const catToDelete = categories.find(c => c.id === id)
-          await supabase.from('stocks').update({ category: null, sub_category: null }).eq('category', catName).eq('warehouse_id', selectedWarehouseId)
+          await supabase.from('stocks').update({ category: null, sub_category: null, sub_sub_category: null }).eq('category', catName).eq('warehouse_id', selectedWarehouseId)
+          await deleteSubGroupsOf(subGroupDefs, catName)
 
           const subsToDelete = subCategories.filter(s => s.category === catName)
           for (const s of subsToDelete) {
@@ -1496,6 +1508,7 @@ export default function StocksPage() {
       }
 
       await supabase.from('stocks').update({ sub_category: trimmed }).eq('category', catName).eq('sub_category', oldSubName).eq('warehouse_id', selectedWarehouseId)
+      await renameParentOfSubGroups(subGroupDefs, { category: catName, sub: oldSubName }, { category: catName, sub: trimmed })
 
       await logActivity('stock_category', 'UPDATE', `Alt kategori güncellendi: ${catName} > ${trimmed}`, subId || null, 0, '', { name: oldSubName }, { name: trimmed }, null)
       toast.success('Alt kategori güncellendi.')
@@ -1523,7 +1536,8 @@ export default function StocksPage() {
           }
           await supabase.from('stock_categories').delete().eq('name', `SUB::${catName}::${subName}`).eq('warehouse_id', selectedWarehouseId)
 
-          await supabase.from('stocks').update({ sub_category: null }).eq('category', catName).eq('sub_category', subName).eq('warehouse_id', selectedWarehouseId)
+          await supabase.from('stocks').update({ sub_category: null, sub_sub_category: null }).eq('category', catName).eq('sub_category', subName).eq('warehouse_id', selectedWarehouseId)
+          await deleteSubGroupsOf(subGroupDefs, catName, subName)
 
           await logActivity('stock_category', 'DELETE', `Alt kategori silindi: ${catName} > ${subName}`, subId || null, 0, '', { name: subName }, null, null)
           toast.success('Alt kategori silindi.')
@@ -1637,6 +1651,7 @@ export default function StocksPage() {
           retail_price: parsedRetailPrice,
           category: category || null,
           sub_category: subCategory || null,
+          sub_sub_category: subCategory ? (subSubCategory.trim() || null) : null,
           currency,
           unit,
           unit_price: priceNum,
@@ -1711,6 +1726,7 @@ export default function StocksPage() {
           retail_price: parsedRetailPrice,
           category: category || null,
           sub_category: subCategory || null,
+          sub_sub_category: subCategory ? (subSubCategory.trim() || null) : null,
           currency,
           unit,
           quantity: 0,
@@ -2375,6 +2391,7 @@ export default function StocksPage() {
           sku: sourceStock.sku || '',
           category: sourceStock.category || '',
           sub_category: sourceStock.sub_category || '',
+          sub_sub_category: sourceStock.sub_sub_category || null,
           unit: sourceStock.unit || 'Adet',
           currency: trfCurrency,
           unit_price: unitPriceNum,
@@ -2939,7 +2956,7 @@ export default function StocksPage() {
 
   function openAddStock() {
     if (!selectedWarehouseId) { toast.error('Lütfen önce bir depo seçin.'); return }
-    setEditingStockId(null); setName(''); setSku(''); setBarcode(''); setBrand(''); setRetailPrice(''); setCategory(''); setSubCategory(''); setIsCustomSubCat(false); setQuantity(''); setUnitPrice(''); setVatRate('20'); setCriticalLevel('')
+    setEditingStockId(null); setName(''); setSku(''); setBarcode(''); setBrand(''); setRetailPrice(''); setCategory(''); setSubCategory(''); setSubSubCategory(''); setIsCustomSubCat(false); setQuantity(''); setUnitPrice(''); setVatRate('20'); setCriticalLevel('')
     setWebVisible(false); setWebCategory(''); setWebSubCategory(''); setWebPrice(''); setWebCurrency('TRY')
     setIsStockModalOpen(true)
   }
@@ -2955,6 +2972,7 @@ export default function StocksPage() {
     setRetailPrice(item.retail_price !== null && item.retail_price !== undefined ? item.retail_price.toString() : '')
     setCategory(item.category || '')
     setSubCategory(item.sub_category || '')
+    setSubSubCategory(item.sub_sub_category || '')
     setIsCustomSubCat(false)
     setCurrency(item.currency || 'TRY')
     setUnit(item.unit || 'Adet')
@@ -3064,7 +3082,8 @@ export default function StocksPage() {
       s.name.toLocaleLowerCase('tr-TR').includes(searchStr) ||
       (s.sku && s.sku.toLocaleLowerCase('tr-TR').includes(searchStr)) ||
       barcodeContains(s.barcode, searchStr) ||
-      (s.sub_category && s.sub_category.toLowerCase().includes(searchStr))
+      (s.sub_category && s.sub_category.toLocaleLowerCase('tr-TR').includes(searchStr)) ||
+      (s.sub_sub_category && s.sub_sub_category.toLocaleLowerCase('tr-TR').includes(searchStr))
     return catMatch && subCatMatch && searchMatch
   })
 
@@ -3086,6 +3105,19 @@ export default function StocksPage() {
   }
 
   type SubGroup = { name: string; items: StockItem[] }
+
+  // 3. seviye: alt grubu olmayan ürünler önce, ardından alfabetik alt gruplar.
+  const groupBySubGroup = (items: StockItem[]) => {
+    const map = new Map<string, StockItem[]>()
+    items.forEach(it => {
+      const key = (it.sub_sub_category || '').trim()
+      if (!map.has(key)) map.set(key, [])
+      map.get(key)!.push(it)
+    })
+    return Array.from(map.entries())
+      .sort(([a], [b]) => (!a ? -1 : !b ? 1 : a.localeCompare(b, 'tr-TR')))
+      .map(([name, groupItems]) => ({ name, items: groupItems }))
+  }
   type CatGroup = { name: string; totalCount: number; totalQuantity: number; subGroups: SubGroup[] }
 
   const groupedHierarchy: CatGroup[] = useMemo(() => {
@@ -3824,7 +3856,31 @@ export default function StocksPage() {
                               {/* ÜRÜN LİSTESİ */}
                               {!isSubCollapsed && (
                                 <div className="divide-y divide-slate-800/40">
-                                  {subGroup.items.map((item, idx) => {
+                                  {groupBySubGroup(subGroup.items).map((ssg) => {
+                                    const ssgKey = `${subKey}__${ssg.name}`;
+                                    const isSsgCollapsed = !!ssg.name && !!collapsedSubCategories[ssgKey];
+                                    const rowIndent = ssg.name ? 'pl-11' : hasSubHeader ? 'pl-7' : 'pl-4';
+                                    return (
+                                  <div
+                                    key={ssgKey}
+                                    {...(ssg.name ? stockDnd.targetDragProps(catGroup.name, subGroup.name || null, ssg.name) : {})}
+                                    className={`divide-y divide-slate-800/40 ${ssg.name && stockDnd.overKey === targetKey(catGroup.name, subGroup.name || null, ssg.name) ? 'outline outline-2 -outline-offset-2 outline-sky-400 bg-sky-900/20' : ''}`}
+                                  >
+                                  {ssg.name && (
+                                    <div
+                                      onClick={() => toggleSubCategory(ssgKey)}
+                                      className="bg-[#070b16] pl-8 pr-3 py-1 flex items-center justify-between cursor-pointer hover:bg-slate-800/40 transition-colors select-none group/ssg"
+                                    >
+                                      <div className="flex items-center gap-1.5 min-w-0 pr-2">
+                                        <span className="text-slate-500 group-hover/ssg:text-sky-400">
+                                          {isSsgCollapsed ? <ChevronRight size={10} /> : <ChevronDown size={10} />}
+                                        </span>
+                                        <span className="text-[10px] font-medium text-sky-300 truncate">{ssg.name}</span>
+                                      </div>
+                                      <span className="text-[9px] text-slate-500 font-mono pr-1">{ssg.items.length} ürün</span>
+                                    </div>
+                                  )}
+                                  {!isSsgCollapsed && ssg.items.map((item, idx) => {
                                     const isSelected = item.id === selectedStockId
                                     const unitTry = getTryEquivalent(item.unit_price, item.currency)
                                     const unitUsd = getUsdEquivalent(unitTry)
@@ -3842,7 +3898,7 @@ export default function StocksPage() {
                                         {...stockDnd.itemDragProps(item.id)}
                                         title={`${item.name} - Stok Kartını Düzenlemek için F2'ye basın • Başka kategoriye taşımak için sürükleyin`}
                                         style={{ animation: 'fadeSlideRight 0.25s both', animationDelay: `${Math.min(idx * 0.02, 0.3)}s` }}
-                                        className={`group/item flex items-center justify-between text-[11px] py-2 px-3 ${hasSubHeader ? 'pl-7' : 'pl-4'} cursor-pointer transition-colors ${isSelected ? 'bg-indigo-900/30 border-l-2 border-l-indigo-400' : 'hover:bg-slate-800/30'} ${item.quantity <= 0 ? 'opacity-60 bg-rose-950/5' : ''} ${stockDnd.draggingIds.includes(item.id) ? 'opacity-40' : ''}`}
+                                        className={`group/item flex items-center justify-between text-[11px] py-2 px-3 ${rowIndent} cursor-pointer transition-colors ${isSelected ? 'bg-indigo-900/30 border-l-2 border-l-indigo-400' : 'hover:bg-slate-800/30'} ${item.quantity <= 0 ? 'opacity-60 bg-rose-950/5' : ''} ${stockDnd.draggingIds.includes(item.id) ? 'opacity-40' : ''}`}
                                       >
                                         <div className="flex items-center gap-1.5 min-w-0 pr-2 flex-1">
                                           <input
@@ -3934,6 +3990,9 @@ export default function StocksPage() {
                                         </div>
                                       </div>
                                     )
+                                  })}
+                                  </div>
+                                    );
                                   })}
                                 </div>
                               )}
@@ -5427,7 +5486,8 @@ export default function StocksPage() {
                               const isEditingThisSub = inlineEditingSubKey === subKey
 
                               return (
-                                <div key={subKey} className="flex items-center justify-between bg-[#0a0f1d] border border-slate-800/80 rounded-lg px-2.5 py-1.5 text-xs group/sub">
+                                <div key={subKey}>
+                                <div className="flex items-center justify-between bg-[#0a0f1d] border border-slate-800/80 rounded-lg px-2.5 py-1.5 text-xs group/sub">
                                   {isEditingThisSub ? (
                                     <div className="flex items-center gap-2 flex-1">
                                       <input
@@ -5490,6 +5550,20 @@ export default function StocksPage() {
                                       </div>
                                     </>
                                   )}
+                                </div>
+                                {selectedWarehouseId && !isEditingThisSub && (
+                                  <SubGroupManager
+                                    whId={selectedWarehouseId}
+                                    category={c.name}
+                                    sub={sub.name}
+                                    groups={getSubGroupOptions(subGroupDefs, allStocks, selectedWarehouseId, c.name, sub.name)}
+                                    onChanged={() => { fetchCategories(selectedWarehouseId); fetchAllStocks() }}
+                                    requestConfirm={(title, message, onConfirm) => setConfirmDialog({
+                                      isOpen: true, title, message, confirmText: 'Evet, Sil', cancelText: 'Vazgeç', isDanger: true,
+                                      onConfirm: async () => { setConfirmDialog(prev => ({ ...prev, isOpen: false })); await onConfirm() },
+                                    })}
+                                  />
+                                )}
                                 </div>
                               )
                             })}
@@ -5647,6 +5721,7 @@ export default function StocksPage() {
                     onChange={(e) => {
                       setCategory(e.target.value);
                       setSubCategory('');
+                      setSubSubCategory('');
                       setIsCustomSubCat(false);
                     }}
                     className="w-full bg-[#070b14] border border-slate-700 rounded px-2.5 py-2 text-white focus:outline-none focus:border-indigo-500 transition-colors text-xs"
@@ -5702,6 +5777,7 @@ export default function StocksPage() {
                         setSubCategory('');
                       } else {
                         setSubCategory(e.target.value);
+                        setSubSubCategory('');
                       }
                     }}
                     disabled={!category}
@@ -5722,6 +5798,25 @@ export default function StocksPage() {
                   </select>
                 )}
               </div>
+
+              {category && subCategory && (
+                <div className="col-span-2">
+                  <label className="block text-slate-400 mb-1">Alt Grup <span className="text-slate-600">({subCategory} altında, opsiyonel — listeden seçin veya yeni yazın)</span></label>
+                  <input
+                    type="text"
+                    list="stock-sub-group-options"
+                    value={subSubCategory}
+                    onChange={(e) => setSubSubCategory(e.target.value)}
+                    placeholder="Alt grup yok"
+                    className="w-full bg-[#070b14] border border-slate-700 rounded px-2.5 py-2 text-white focus:outline-none focus:border-sky-500 transition-colors text-xs"
+                  />
+                  <datalist id="stock-sub-group-options">
+                    {getSubGroupOptions(subGroupDefs, allStocks, selectedWarehouseId, category, subCategory).map(g => (
+                      <option key={g.name} value={g.name}>{g.count > 0 ? `${g.count} ürün` : ''}</option>
+                    ))}
+                  </datalist>
+                </div>
+              )}
 
               <div className="col-span-2 grid grid-cols-3 gap-3">
                 <div>

@@ -151,6 +151,7 @@ create table if not exists stocks (
   warehouse_id uuid not null references warehouses(id) on delete cascade,
   name text not null,
   sku text, category text, sub_category text,
+  sub_sub_category text,  -- 2026-12-11, supabase/stocks_sub_sub_category.sql
   currency text not null default 'TRY',
   unit text default 'Adet',
   quantity numeric not null default 0,

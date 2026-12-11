@@ -278,7 +278,7 @@ export default function SuppliersPage() {
     if (!whId) return []
     const set = new Set<string>()
     stockCategories.forEach(item => {
-      if (!item.name || item.name.startsWith('SUB::')) return
+      if (!item.name || item.name.startsWith('SUB::') || item.name.startsWith('SUB2::')) return
       if (item.warehouse_id === whId || !item.warehouse_id) {
         set.add(item.name.trim())
       }
