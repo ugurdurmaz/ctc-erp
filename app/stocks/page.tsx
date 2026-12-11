@@ -3104,11 +3104,12 @@ export default function StocksPage() {
     return true
   }
 
-  type SubGroup = { name: string; items: StockItem[] }
+  type SubGroup = { name: string; items: StockItem[]; emptyGroups: string[] }
 
   // 3. seviye: alt grubu olmayan ürünler önce, ardından alfabetik alt gruplar.
-  const groupBySubGroup = (items: StockItem[]) => {
+  const groupBySubGroup = (items: StockItem[], emptyGroups: string[] = []) => {
     const map = new Map<string, StockItem[]>()
+    emptyGroups.forEach(g => map.set(g, []))
     items.forEach(it => {
       const key = (it.sub_sub_category || '').trim()
       if (!map.has(key)) map.set(key, [])
@@ -3134,6 +3135,31 @@ export default function StocksPage() {
       subMap.get(subKey)!.push(item);
     });
 
+    // Filtre/arama yokken tanımlı ama ürünü olmayan kategori, alt kategori ve alt gruplar da listelenir
+    // (sürükle-bırak hedefi olabilmeleri için).
+    const showEmpty = !searchTerm.trim() && statusFilter === 'all' && webFilter === 'all' && selectedFilterSubCategories.length === 0;
+    const catAllowed = (name: string) => selectedFilterCategories.length === 0 || selectedFilterCategories.includes(name);
+    const emptyGroupMap = new Map<string, string[]>();
+    if (showEmpty) {
+      categories.forEach(c => {
+        const name = c.name.trim();
+        if (name && catAllowed(name) && !catMap.has(name)) catMap.set(name, new Map());
+      });
+      subCategories.forEach(sc => {
+        const subMap = catMap.get(sc.category.trim());
+        const name = sc.name.trim();
+        if (subMap && name && !subMap.has(name)) subMap.set(name, []);
+      });
+      subGroupDefs.forEach(g => {
+        const subMap = catMap.get(g.category.trim());
+        const sub = g.sub.trim();
+        if (!subMap || !sub || !g.name.trim()) return;
+        if (!subMap.has(sub)) subMap.set(sub, []);
+        const key = `${g.category.trim()}__${sub}`;
+        emptyGroupMap.set(key, [...(emptyGroupMap.get(key) || []), g.name.trim()]);
+      });
+    }
+
     const result: CatGroup[] = [];
 
     catMap.forEach((subMap, catName) => {
@@ -3147,7 +3173,8 @@ export default function StocksPage() {
         catTotalQty += items.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
         subGroups.push({
           name: subKey === '__NONE__' ? (subMap.size > 1 ? 'Diğer / Genel' : '') : subKey,
-          items: sorted
+          items: sorted,
+          emptyGroups: subKey === '__NONE__' ? [] : (emptyGroupMap.get(`${catName}__${subKey}`) || [])
         });
       });
 
@@ -3167,7 +3194,7 @@ export default function StocksPage() {
 
     result.sort((a, b) => a.name.localeCompare(b.name, 'tr-TR'));
     return result;
-  }, [filteredStocks, sortBy]);
+  }, [filteredStocks, sortBy, searchTerm, statusFilter, webFilter, selectedFilterCategories, selectedFilterSubCategories, categories, subCategories, subGroupDefs]);
 
   const saveAccordionState = (
     whId: string | null,
@@ -3875,7 +3902,7 @@ export default function StocksPage() {
                               {/* ÜRÜN LİSTESİ */}
                               {!isSubCollapsed && (
                                 <div className="divide-y divide-slate-800/40">
-                                  {groupBySubGroup(subGroup.items).map((ssg) => {
+                                  {groupBySubGroup(subGroup.items, subGroup.emptyGroups).map((ssg) => {
                                     const ssgKey = `${subKey}__${ssg.name}`;
                                     const isSsgCollapsed = !!ssg.name && !!collapsedSubCategories[ssgKey];
                                     const rowIndent = ssg.name ? 'pl-11' : hasSubHeader ? 'pl-7' : 'pl-4';
