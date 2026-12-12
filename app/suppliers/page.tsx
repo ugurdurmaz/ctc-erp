@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState, useMemo, useRef } from 'react'
 import { supabase } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetch-all'
 import { useAuth } from '@/lib/auth-context'
@@ -95,6 +95,7 @@ export default function SuppliersPage() {
   const [openingExchangeRate, setOpeningExchangeRate] = useState('1')
 
   const [editingTxId, setEditingTxId] = useState<string | null>(null)
+  const [isSavingInvoice, setIsSavingInvoice] = useState(false)
   const todayISO = getLocalTodayISO()
   const [txDate, setTxDate] = useState(todayISO)
   const [txCompanyId, setTxCompanyId] = useState('common')
@@ -155,10 +156,16 @@ export default function SuppliersPage() {
     fetchSuppliers()
   }, [companies])
 
+  // Düzenleme yalnız seçili cari gerçekten değişince iptal edilir. Liste/profil/filtre yenilemesi
+  // açık fatura düzenlemesini sıfırlarsa kayıt UPDATE yerine INSERT olur (çift fatura + çift stok).
+  const prevSupplierIdRef = useRef<string | null>(null)
   useEffect(() => {
+    const supplierChanged = prevSupplierIdRef.current !== selectedSupplierId
+    prevSupplierIdRef.current = selectedSupplierId
     if (selectedSupplierId) { 
       fetchTransactions(selectedSupplierId); 
-      cancelEditTx()
+      if (supplierChanged) cancelEditTx()
+      else if (editingTxId) return
       const s = suppliers.find(item => item.id === selectedSupplierId)
       if (s?.currency) {
         setTxCurrency((s.currency as 'TRY' | 'USD' | 'EUR') || 'TRY')
@@ -1164,6 +1171,16 @@ export default function SuppliersPage() {
 
   async function handleSaveDetailedInvoice(e: React.FormEvent) {
     e.preventDefault()
+    if (isSavingInvoice) return
+    setIsSavingInvoice(true)
+    try {
+      await saveDetailedInvoice()
+    } finally {
+      setIsSavingInvoice(false)
+    }
+  }
+
+  async function saveDetailedInvoice() {
     if (!selectedSupplierId || invLines.length === 0 || !invCompanyId) return
     const currentSupplier = suppliers.find(s => s.id === selectedSupplierId); if (!currentSupplier) return
     const finalCompId = invCompanyId === 'common' ? null : invCompanyId
@@ -2321,7 +2338,7 @@ export default function SuppliersPage() {
                   </div>
                   <div className="flex gap-2">
                     <button type="button" onClick={closeInvoiceModal} className="px-5 py-2 rounded-lg text-slate-400 hover:bg-slate-800 text-xs font-bold transition-colors">İptal</button>
-                    <button type="button" onClick={handleSaveDetailedInvoice} className="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-lg text-xs font-bold transition-all active:scale-95 shadow-lg shadow-indigo-900/20">{editingTxId ? 'Faturayı Güncelle' : 'Faturayı Kaydet'}</button>
+                    <button type="button" onClick={handleSaveDetailedInvoice} disabled={isSavingInvoice} className="disabled:opacity-50 disabled:cursor-not-allowed bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-lg text-xs font-bold transition-all active:scale-95 shadow-lg shadow-indigo-900/20">{isSavingInvoice ? 'Kaydediliyor…' : editingTxId ? 'Faturayı Güncelle' : 'Faturayı Kaydet'}</button>
                   </div>
                 </div>
               )

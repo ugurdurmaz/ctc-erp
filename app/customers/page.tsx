@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState, useMemo, useRef } from 'react'
 import { supabase } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetch-all'
 import { formatMoney, formatPhoneNumber, convertTxToEntityCurrency } from '@/lib/utils'
@@ -106,6 +106,7 @@ export default function CustomersPage() {
   const [openingExchangeRate, setOpeningExchangeRate] = useState<string>('1') 
 
   const [editingTxId, setEditingTxId] = useState<string | null>(null)
+  const [isSavingInvoice, setIsSavingInvoice] = useState(false)
   const todayISO = getLocalTodayISO()
   const [txDate, setTxDate] = useState(todayISO)
   const [txCompanyId, setTxCompanyId] = useState('common')
@@ -148,10 +149,16 @@ export default function CustomersPage() {
     fetchCustomers()
   }, [companies])
 
+  // Düzenleme yalnız seçili cari gerçekten değişince iptal edilir. Liste/profil/filtre yenilemesi
+  // açık fatura düzenlemesini sıfırlarsa kayıt UPDATE yerine INSERT olur (çift fatura + çift stok).
+  const prevCustomerIdRef = useRef<string | null>(null)
   useEffect(() => {
+    const customerChanged = prevCustomerIdRef.current !== selectedCustomerId
+    prevCustomerIdRef.current = selectedCustomerId
     if (selectedCustomerId) { 
       fetchTransactions(selectedCustomerId); 
-      cancelEditTx()
+      if (customerChanged) cancelEditTx()
+      else if (editingTxId) return
       const c = customers.find(item => item.id === selectedCustomerId)
       if (c?.currency) {
         setTxCurrency((c.currency as 'TRY' | 'USD' | 'EUR') || 'TRY')
@@ -935,6 +942,16 @@ export default function CustomersPage() {
 
   async function handleSaveDetailedInvoice(e: React.FormEvent) {
     e.preventDefault()
+    if (isSavingInvoice) return
+    setIsSavingInvoice(true)
+    try {
+      await saveDetailedInvoice()
+    } finally {
+      setIsSavingInvoice(false)
+    }
+  }
+
+  async function saveDetailedInvoice() {
     if (!selectedCustomerId || invLines.length === 0 || !invCompanyId) return
     const currentCustomer = customers.find(c => c.id === selectedCustomerId); if (!currentCustomer) return
     const finalCompId = invCompanyId === 'common' ? null : invCompanyId
@@ -1754,7 +1771,7 @@ export default function CustomersPage() {
               </div>
               <div className="flex gap-2">
                 <button type="button" onClick={closeInvoiceModal} className="px-5 py-2 rounded-lg text-slate-400 hover:bg-slate-800 text-xs font-bold transition-colors">İptal</button>
-                <button type="button" onClick={handleSaveDetailedInvoice} className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg text-xs font-bold transition-all active:scale-95 shadow-lg shadow-blue-900/20">{editingTxId ? 'Faturayı Güncelle' : 'Satışı Kaydet'}</button>
+                <button type="button" onClick={handleSaveDetailedInvoice} disabled={isSavingInvoice} className="disabled:opacity-50 disabled:cursor-not-allowed bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg text-xs font-bold transition-all active:scale-95 shadow-lg shadow-blue-900/20">{isSavingInvoice ? 'Kaydediliyor…' : editingTxId ? 'Faturayı Güncelle' : 'Satışı Kaydet'}</button>
               </div>
             </div>
           </div>
