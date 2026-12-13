@@ -593,6 +593,9 @@ create table backup_bank_transactions_20260916 as table bank_transactions;
 -- gerekli diğer tablolar için tekrarla
 ```
 
+### 8.1.1 Yetim fatura stok hareketi taraması (salt okunur)
+Detaylı fatura stok hareketleri faturaya yalnız `invoice_lines[].stockTxId` ile bağlıdır (FK yok). Açıklaması `... / Alım (` veya `... / Satış (` kalıbında olup hiçbir `supplier_transactions`/`customer_transactions` `invoice_lines.stockTxId`'sinde geçmeyen `stock_transactions` satırı yetimdir ve stoğu fazla/eksik gösterir. Tarama: tüm detaylı faturaların `stockTxId` kümesini çıkar, kalıba uyan ama kümede olmayan hareketleri listele; her yetimin aynı stok/tarih/miktarda bağlı bir kardeşi olduğunu doğrula, yedek al, sil, etkilenen stokları `recalculateAbsoluteStock` ile yeniden hesapla (2026-12-13 uygulaması: Q-14).
+
 ### 8.2 Bakiye tutarlılık kontrolü (salt okunur)
 ```sql
 -- Kasalar

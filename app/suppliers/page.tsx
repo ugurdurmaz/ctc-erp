@@ -1208,7 +1208,10 @@ export default function SuppliersPage() {
       const affectedStocks = new Set<string>();
 
       if (editingTxId) {
-        const oldTx = transactions.find(t => t.id === editingTxId); if (!oldTx) return
+        // Eski satırlar ekrandaki listeden değil DB'den okunur: liste bayatsa önceki kaydın stok
+        // hareketleri silinmeden yenileri eklenir (art arda güncellemede mükerrer stok girişi).
+        const { data: oldTx, error: oldTxErr } = await supabase.from('supplier_transactions').select('*').eq('id', editingTxId).single()
+        if (oldTxErr || !oldTx) throw new Error('Düzenlenen fatura veritabanında bulunamadı; sayfayı yenileyip tekrar deneyin.')
         
         if (oldTx.is_detailed && oldTx.invoice_lines) {
           for (const line of oldTx.invoice_lines) {
