@@ -224,7 +224,8 @@ function buildOpenDebts(suppliers: SupplierRow[], banks: BankRow[], rates: Rates
   const list: OpenDebt[] = []
   for (const s of suppliers) {
     const amount = Number(s.balance) || 0
-    if (amount <= EPS) continue
+    // Kuruş altı yuvarlama artıkları (örn. 0,01) borç sayılmaz.
+    if (amount < 0.5) continue
     list.push({ id: `sup_${s.id}`, kind: 'supplier', title: s.company_name, subtitle: 'Tedarikçi cari bakiyesi', companyId: s.company_id, amount, currency: s.currency || 'TRY', amountTRY: toTRY(amount, s.currency, rates), href: '/suppliers' })
   }
   for (const b of banks) {
@@ -232,7 +233,7 @@ function buildOpenDebts(suppliers: SupplierRow[], banks: BankRow[], rates: Rates
     if (balance >= -EPS) continue
     const amount = -balance
     const limit = Number(b.kmh_limit) || 0
-    const usage = limit > 0 ? ` · limitin %${Math.round((amount / limit) * 100)}'i` : ''
+    const usage = limit > 0 ? ` · limit kullanımı %${Math.round((amount / limit) * 100)}` : ''
     list.push({ id: `kmh_${b.id}`, kind: 'overdraft', title: `${b.bank_name}${b.account_name ? ` · ${b.account_name}` : ''}`, subtitle: `KMH / ek hesap kullanımı${usage}`, companyId: b.company_id, amount, currency: b.currency || 'TRY', amountTRY: toTRY(amount, b.currency, rates), href: '/bank-accounts' })
   }
   return list.sort((a, b) => b.amountTRY - a.amountTRY)
