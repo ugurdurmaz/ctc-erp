@@ -9,6 +9,7 @@ export type ModuleKey =
   | 'bank-accounts'
   | 'credit-cards'
   | 'bank-loans'
+  | 'debts'
   | 'stocks'
   | 'services'
   | 'suppliers'
@@ -37,6 +38,7 @@ export const SYSTEM_MODULES: ModuleDefinition[] = [
   { key: 'bank-accounts', label: 'Banka Hesapları', href: '/bank-accounts', description: 'Banka hesapları ve hareketleri' },
   { key: 'credit-cards', label: 'Kredi Kartları', href: '/credit-cards', description: 'Kredi kartları ve harcamalar' },
   { key: 'bank-loans', label: 'Banka Kredileri', href: '/bank-loans', description: 'Taksitli banka kredileri ve ödeme planları' },
+  { key: 'debts', label: 'Borçlar', href: '/debts', description: 'Seçili merkezin tüm borçlarının ödeme takvimi' },
   { key: 'stocks', label: 'Stok Yönetimi', href: '/stocks', description: 'Stok kartları, depolar ve sayım' },
   { key: 'services', label: 'Hizmet Yönetimi', href: '/services', description: 'Tanımlı hizmet kartları' },
   { key: 'suppliers', label: 'Satıcılar (Borç)', href: '/suppliers', description: 'Tedarikçi cari ve faturalar' },
@@ -51,12 +53,12 @@ export const SYSTEM_MODULES: ModuleDefinition[] = [
 
 export const ROLE_DEFAULT_MODULES: Record<UserRole, ModuleKey[]> = {
   admin: [
-    'dashboard', 'retail', 'technical-service', 'partners', 'cash-registers', 'bank-accounts', 'credit-cards', 'bank-loans',
+    'dashboard', 'retail', 'technical-service', 'partners', 'cash-registers', 'bank-accounts', 'credit-cards', 'bank-loans', 'debts',
     'stocks', 'services', 'suppliers', 'customers', 'expenses',
     'subscriptions', 'reports', 'companies', 'activity', 'users'
   ],
   finance: [
-    'dashboard', 'technical-service', 'partners', 'cash-registers', 'bank-accounts', 'credit-cards', 'bank-loans',
+    'dashboard', 'technical-service', 'partners', 'cash-registers', 'bank-accounts', 'credit-cards', 'bank-loans', 'debts',
     'stocks', 'services', 'suppliers', 'customers', 'expenses',
     'subscriptions', 'reports'
   ],

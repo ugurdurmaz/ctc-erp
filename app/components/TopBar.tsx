@@ -21,6 +21,7 @@ const routeNames: Record<string, string> = {
   '/bank-accounts': 'Banka Hesapları',
   '/credit-cards': 'Kredi Kartları',
   '/bank-loans': 'Banka Kredileri',
+  '/debts': 'Borçlar & Ödeme Takvimi',
   '/stocks': 'Stok Yönetimi',
   '/services': 'Hizmet Yönetimi',
   '/suppliers': 'Satıcılar (Borç)',

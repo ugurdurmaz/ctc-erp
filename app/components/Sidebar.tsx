@@ -4,7 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useAuth } from '@/lib/auth-context'
-import { LayoutDashboard, CreditCard, Landmark, Wallet, ArrowUpRight, ArrowDownLeft, Package, Receipt, Building2, Briefcase, Key, History, PieChart, Store, ChevronLeft, ChevronRight, Users, Wrench, BadgePercent, BookOpen, Handshake } from 'lucide-react'
+import { LayoutDashboard, CreditCard, Landmark, Wallet, ArrowUpRight, ArrowDownLeft, Package, Receipt, Building2, Briefcase, Key, History, PieChart, Store, ChevronLeft, ChevronRight, Users, Wrench, BadgePercent, BookOpen, Handshake, CalendarClock } from 'lucide-react'
 
 const allMenuItems = [
   { label: 'Genel Durum', href: '/', icon: LayoutDashboard, moduleKey: 'dashboard' },
@@ -14,6 +14,7 @@ const allMenuItems = [
   { label: 'Banka Hesapları', href: '/bank-accounts', icon: Landmark, moduleKey: 'bank-accounts' },
   { label: 'Kredi Kartları', href: '/credit-cards', icon: CreditCard, moduleKey: 'credit-cards' },
   { label: 'Banka Kredileri', href: '/bank-loans', icon: BadgePercent, moduleKey: 'bank-loans' },
+  { label: 'Borçlar', href: '/debts', icon: CalendarClock, moduleKey: 'debts' },
   { label: 'Stok Yönetimi', href: '/stocks', icon: Package, moduleKey: 'stocks' },
   { label: 'Hizmet Yönetimi', href: '/services', icon: Briefcase, moduleKey: 'services' },
   { label: 'Satıcılar (Borç)', href: '/suppliers', icon: ArrowDownLeft, moduleKey: 'suppliers' },

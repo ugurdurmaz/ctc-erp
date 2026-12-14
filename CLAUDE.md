@@ -106,6 +106,7 @@ Detay `docs/` altında. En yakın konuyu bul, o dosyayı oku; burada tekrar etme
 - `app/cash-registers/`, `app/bank-accounts/`, `app/credit-cards/` — hesap + hareket + virman
 - `app/stocks/`, `app/services/` — depo/kategori/stok kartı/hareket; hizmet kartları
 - `app/suppliers/`, `app/customers/` — cari + detaylı fatura (stok bağlantılı)
+- `app/debts/` + `lib/debt-schedule.ts` — Borçlar / ödeme takvimi (salt okunur; kredi, kart, sabit gider, tedarikçi, KMH)
 - `app/expenses/` — gider + kaynağa yansıma
 - `app/subscriptions/` — kredi cüzdanı (FIFO) + abonelik + tahsilat
 - `app/reports/` — dönemsel mizan, yazdırma CSS'i

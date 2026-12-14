@@ -415,6 +415,17 @@ Net Kâr = Ciro − SMM − Gider
 
 Geriye dönük hesaplama: `closing = current − future_in + future_out`, `opening = closing − period_in + period_out`. Yani mevcut bakiyeden dönem sonrası hareketler geri alınır, sonra dönem içi hareketler geri alınır. Tarih aralıkları string karşılaştırmasıyla (`'YYYY-MM-01'`–`'YYYY-MM-31'`) yapılır.
 
+### 6.9 Borçlar / Ödeme Takvimi (`lib/debt-schedule.ts`, 2026-12-14)
+
+Yan etkisiz hesap motoru; hiçbir tabloya yazmaz. Kalemler:
+- **Kredi taksiti:** `bank_loans.status='active'` kredilerin `installments_plan` içinde `status!='paid'` taksitleri, kendi `due_date`'iyle.
+- **Kredi kartı:** kart başına tek kalem = `card_transactions`'tan hesaplanan güncel toplam borç (taksitli harcamalar dahil; ERP taksit tutmadığı için ekstre tutarı bilinemez). Son ödeme günü = hesap kesimi + 10 gün (tahmini, `CARD_DUE_OFFSET_DAYS`). Son kesimden sonra `payment` kaydı varsa kalem bir sonraki kesimin son ödeme gününe kayar; yoksa ve gün geçtiyse "gecikmiş" görünür.
+- **Sabit gider:** `REC_TEMPLATE::` şablonları, geçmiş 3 ay + bu ay + 11 ay. Ödendi eşlemesi ana sayfadaki kuralla aynıdır (`getExpensePeriodKey`; `transfer_id` şablon id'si, açıklamada şablon adı veya aynı merkez + aynı tutar). Tutarı 0 olan şablon "Faturaya göre" görünür, toplama girmez.
+- **Vadesiz borçlar:** `suppliers.balance > 0` (merkez `tax_number`'daki uuid'den) ve `bank_accounts.balance < 0` (KMH).
+- Merkez filtresi TopBar'daki global seçimdir (`useCompany().matchesCompany`, ortak kalemler dahil). Döviz güncel kurla TRY'ye çevrilir.
+- "Toplam Borç Yükü" = kredi taksitleri + kart borçları + tedarikçi + KMH; sabit giderler (henüz doğmamış yükümlülük) dahil değildir.
+- Not: sabit gider eşleme kuralı `app/page.tsx` (`currentMonthDuesList`) ile kopyadır; biri değişirse diğeri de güncellenmeli.
+
 ---
 
 ## 7. Modül Rehberi
@@ -506,6 +517,12 @@ Her modül için: **amaç → ekran düzeni → yapılabilen işlemler → tetik
   - **Ödeme İptali:** Taksit ödemesi geri alındığında banka ve faiz gideri kayıtları silinir, banka bakiyesi iade edilir ve taksit tekrar `pending` olur.
   - **Mevcut Devir Kredileri:** Sistem öncesinden devam eden aktif krediler için "Önceden ödenmiş taksit sayısı" girilerek ilk taksitler devir olarak kapatılabilir; bankadan mükerrer para düşmez.
   - **Dashboard:** Kalan toplam kredi anapara borcu, ana sayfadaki **Net Finansal Durum** formülünden (`Banka + Kasa + Müşteri − Tedarikçi − Kart − Kredi`) otomatik düşülür ve alt özet kartlarında listelenir.
+
+### 7.5.2 Borçlar `/debts` (2026-12-14)
+- **Amaç:** TopBar'da seçili merkezin (veya tüm merkezlerin) bütün borçlarını tek bir ödeme takviminde göstermek. Salt okunur; ödeme ilgili modülden yapılır (her satırdaki ok ilgili sayfaya gider).
+- **Ekran:** KPI şeridi (Gecikmiş, Bu Ay Kalan, Önümüzdeki 30 Gün, Toplam Borç Yükü) → tür filtresi (Tümü / Kredi Taksiti / Kredi Kartı / Sabit Gider) → 12 aylık yığılmış "Aylık Ödeme Yükü" çubukları (tıklanan ay listeyi daraltır; gecikmişler ayrı kırmızı sütun) → ay ay gruplu zaman çizelgesi (gün, durum rozeti: gecikti / bugün / yarın / X gün kaldı, tutar, döviz ise ≈TL) → sağda Vadesiz Borçlar (tedarikçi, KMH) ve "Nasıl hesaplanır?" notu.
+- **Kurallar:** §6.9. Dosyalar: `app/debts/` (`page.tsx`, `useDebtData.ts`, `DebtMonthBars.tsx`, `DebtTimeline.tsx`, `OpenDebtsPanel.tsx`, `debt-ui.ts`).
+- **Yetki:** modül anahtarı `debts` (`types/auth.ts`); admin ve finans rolü varsayılanlarında açık. Mevcut finans kullanıcılarına Kullanıcılar ekranından elle verilmelidir.
 
 ### 7.6 Stok Yönetimi `/stocks`
 - Üst şerit: Sol tarafta çoklu depo seçim sekmeleri (KDV dahil USD/TRY toplamı, depolar arası hızlı geçiş, düzenle/sil) + "Depo Ekle"; sağ tarafta seçili deponun anlık canlı KPI şeridi (Bağlı Sermaye, Çeşit & Stok, Kritik & Tükenen, Ölü/Uyuyan Stok).
@@ -652,7 +669,7 @@ Her modül için: **amaç → ekran düzeni → yapılabilen işlemler → tetik
 - Modül filtresi seçenekleri (`cash, bank, customer, supplier, stock, subscription, expense`) gerçek `module` değerleriyle **tam eşleşme** arar; `cash_tx`, `bank_tx`, `customer_tx` gibi kayıtlar filtrelenince görünmez.
 
 ### 7.15 Ortak Kabuk: Sidebar ve TopBar
-- Sidebar: 14 menü + altta "İşlem Geçmişi (Log)". Daralt/genişlet (state, kalıcı değil). `print:hidden`.
+- Sidebar: menü listesi `Sidebar.tsx › allMenuItems` (Borçlar `/debts` 2026-12-14 eklendi) + altta "İşlem Geçmişi (Log)". Daralt/genişlet (state, kalıcı değil). `print:hidden`.
 - TopBar: rota → başlık eşlemesi (`/activity` için eşleme yok, varsayılan başlık çıkar), tarih, USD/EUR (saatlik yenileme), Bildirim Merkezi (yalnız `critical_level` girilmiş stok kartlarında `miktar ≤ critical_level` → "Kritik Stok"/"Stok Tükendi"; kredi kartı borcu limitin %85'ini aşınca ve hesap kesimine ±2 gün kala uyarı; ödenmemiş abonelikler = "Kritik", 15 gün içinde bitenler = "Uyarı"; her rota değişiminde yenilenir), dinamik profil ve çıkış menüsü.
 
 ### 7.16 Teknik Servis & Cihaz Takip `/technical-service`
