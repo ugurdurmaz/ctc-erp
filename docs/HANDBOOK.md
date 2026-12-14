@@ -522,7 +522,7 @@ Her modül için: **amaç → ekran düzeni → yapılabilen işlemler → tetik
 - **Amaç:** TopBar'da seçili merkezin (veya tüm merkezlerin) bütün borçlarını tek bir ödeme takviminde göstermek. Salt okunur; ödeme ilgili modülden yapılır (her satırdaki ok ilgili sayfaya gider).
 - **Ekran:** KPI şeridi (Gecikmiş, Bu Ay Kalan, Önümüzdeki 30 Gün, Toplam Borç Yükü) → tür filtresi (Tümü / Kredi Taksiti / Kredi Kartı / Sabit Gider) → 12 aylık yığılmış "Aylık Ödeme Yükü" çubukları (tıklanan ay listeyi daraltır; gecikmişler ayrı kırmızı sütun) → ay ay gruplu zaman çizelgesi (gün, durum rozeti: gecikti / bugün / yarın / X gün kaldı, tutar, döviz ise ≈TL) → sağda Vadesiz Borçlar (tedarikçi, KMH) ve "Nasıl hesaplanır?" notu.
 - **Kurallar:** §6.9. Dosyalar: `app/debts/` (`page.tsx`, `useDebtData.ts`, `DebtMonthBars.tsx`, `DebtTimeline.tsx`, `OpenDebtsPanel.tsx`, `debt-ui.ts`).
-- **Yetki:** modül anahtarı `debts` (`types/auth.ts`); admin ve finans rolü varsayılanlarında açık. Mevcut finans kullanıcılarına Kullanıcılar ekranından elle verilmelidir.
+- **Yetki:** modül anahtarı `debts` (`types/auth.ts`); admin ve finans rolü varsayılanlarında açık. Mevcut finans kullanıcılarına Kullanıcılar ekranından elle verilmelidir. Şirkete kısıtlı kullanıcı (`allowed_companies` dolu, admin değil) yalnız kendi şirketlerinin kalemlerini görür; Ortak ve diğer şirketler gizlenir (2026-12-14, AUDIT C-23).
 
 ### 7.6 Stok Yönetimi `/stocks`
 - Üst şerit: Sol tarafta çoklu depo seçim sekmeleri (KDV dahil USD/TRY toplamı, depolar arası hızlı geçiş, düzenle/sil) + "Depo Ekle"; sağ tarafta seçili deponun anlık canlı KPI şeridi (Bağlı Sermaye, Çeşit & Stok, Kritik & Tükenen, Ölü/Uyuyan Stok).

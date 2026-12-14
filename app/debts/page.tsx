@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react'
 import { AlertTriangle, CalendarClock, CalendarDays, Loader2, RefreshCw, Wallet, type LucideIcon } from 'lucide-react'
 import { useCompany } from '@/lib/company-context'
+import { useAuth } from '@/lib/auth-context'
 import { formatMoney } from '@/lib/utils'
 import { addMonths, buildDebtSchedule, daysBetween, monthKeyOf, SCHEDULE_MONTHS_AHEAD, type DebtKind } from '@/lib/debt-schedule'
 import { useDebtData } from './useDebtData'
@@ -16,17 +17,22 @@ type KindFilter = 'all' | DebtKind
 export default function DebtsPage() {
   const { input, loading, reload } = useDebtData()
   const { companies, activeCompanies, matchesCompany, selectedCompanyIds } = useCompany()
+  const { profile, isAdmin } = useAuth()
+  // Şirkete kısıtlı kullanıcı (örn. kasiyer) yalnız kendi şirketlerinin borçlarını görür; Ortak ve diğer şirketler gizli
+  // (kredi kartı / banka kredisi sayfalarıyla aynı kural). Not: kısıt yalnız arayüzde, RLS'te değil (AUDIT S-10/S-11).
+  const allowedCompanies = !isAdmin && profile?.allowed_companies?.length ? profile.allowed_companies : null
   const [kindFilter, setKindFilter] = useState<KindFilter>('all')
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null)
 
   const schedule = useMemo(() => {
     if (!input) return { items: [], openDebts: [] }
+    const isAllowed = (companyId: string | null) => !allowedCompanies || (!!companyId && allowedCompanies.includes(companyId))
     const raw = buildDebtSchedule(input)
     return {
-      items: raw.items.filter(i => matchesCompany(i.companyId)),
-      openDebts: raw.openDebts.filter(d => matchesCompany(d.companyId)),
+      items: raw.items.filter(i => isAllowed(i.companyId) && matchesCompany(i.companyId)),
+      openDebts: raw.openDebts.filter(d => isAllowed(d.companyId) && matchesCompany(d.companyId)),
     }
-  }, [input, matchesCompany])
+  }, [input, matchesCompany, allowedCompanies])
 
   const today = input?.today ?? ''
   const monthKeys = useMemo(() => {
