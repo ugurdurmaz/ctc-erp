@@ -15,6 +15,7 @@ import {
   Users, Building2, Scale, Package, Wrench, FileText
 } from 'lucide-react'
 import ComprehensiveAnalysisReportModal from '@/components/ComprehensiveAnalysisReportModal'
+import { classifySupplierDebt, isSupplierPaymentPosRow } from '@/lib/supplier-pnl'
 
 type Company = { id: string; name: string; is_personal: boolean }
 type DateFilterType = 'thisMonth' | 'lastMonth' | 'last7Days' | 'last30Days' | 'thisYear' | 'custom' | 'all'
@@ -171,7 +172,7 @@ export default function AdvancedReportsPage() {
       setCustomerTxs(cTxs || [])
 
       const { data: sTxs } = await fetchAllRows((from, to) => supabase.from('supplier_transactions')
-        .select('id, tx_date, tx_type, amount, currency, exchange_rate, company_id, payment_source_type, payment_source_id, description, supplier_id').order('id').range(from, to))
+        .select('id, tx_date, tx_type, amount, currency, exchange_rate, company_id, payment_source_type, payment_source_id, description, supplier_id, is_detailed').order('id').range(from, to))
       setSupplierTxs(sTxs || [])
 
       const { data: exps } = await fetchAllRows((from, to) => supabase.from('expense_transactions')
@@ -336,7 +337,8 @@ export default function AdvancedReportsPage() {
     // Sadece satış kalemleri (gider hariç)
     const salesTxs = periodPosTxs.filter(t => t.category_id !== 'gider')
     // Yerel mağaza giderleri
-    const localExpenseTxs = periodPosTxs.filter(t => t.category_id === 'gider' && !t.description?.includes('[EXP-') && !t.description?.startsWith('Gider Ödemesi'))
+    // Tedarikçi ödemesi ([SUPP-]) borç kapatmadır, gider sayılmaz (lib/supplier-pnl.ts)
+    const localExpenseTxs = periodPosTxs.filter(t => t.category_id === 'gider' && !t.description?.includes('[EXP-') && !t.description?.startsWith('Gider Ödemesi') && !isSupplierPaymentPosRow(t.description))
 
     let totalCashRev = 0
     let totalCardRev = 0
@@ -523,8 +525,22 @@ export default function AdvancedReportsPage() {
       }
     })
 
-    const totalOperatingExpenses = commercialExpTotal + localExpTotal + posCommTotal
-    const netCommercialProfit = (totalRev + techServiceRev + interestIncomeTotal) - totalCost - totalOperatingExpenses
+    // 9. Tedarikçi borçlarından doğan maliyetler: dış servis (servis maliyeti) ve stoksuz hizmet alımı (gider)
+    let techServiceExternalCost = 0
+    let supplierServiceExpTotal = 0
+    supplierTxs.forEach(t => {
+      const kind = classifySupplierDebt(t)
+      if (!kind || !isMatchCompany(t.company_id)) return
+      if (!isSelectedCompanyPersonal && (!t.company_id || companies.find(c => c.id === t.company_id)?.is_personal)) return
+      const d = t.tx_date?.substring(0, 10)
+      if (!d || d < start || d > end) return
+      const val = Number(t.amount || 0) * Number(t.exchange_rate || 1)
+      if (kind === 'outsourced_service') techServiceExternalCost += val
+      else supplierServiceExpTotal += val
+    })
+
+    const totalOperatingExpenses = commercialExpTotal + localExpTotal + supplierServiceExpTotal + posCommTotal
+    const netCommercialProfit = (totalRev + techServiceRev - techServiceExternalCost + interestIncomeTotal) - totalCost - totalOperatingExpenses
 
     return {
       totalCashRev,
@@ -540,6 +556,8 @@ export default function AdvancedReportsPage() {
       salesTxs,
       techServiceRev,
       techServiceCount,
+      techServiceExternalCost,
+      supplierServiceExpTotal,
       interestIncomeTotal,
       commercialExpTotal,
       localExpTotal,
@@ -547,7 +565,7 @@ export default function AdvancedReportsPage() {
       totalOperatingExpenses,
       netCommercialProfit
     }
-  }, [posTxs, start, end, isMatchCompany, techTickets, expenseTxs, bankTxs, banks, companies])
+  }, [posTxs, start, end, isMatchCompany, techTickets, expenseTxs, bankTxs, banks, companies, supplierTxs])
 
   const filteredRetailItems = useMemo(() => {
     return retailProfitAnalysis.salesTxs.filter(t => {
@@ -1558,9 +1576,11 @@ export default function AdvancedReportsPage() {
                 <div className="bg-[#0d1322] border border-amber-500/30 rounded-lg p-2.5 flex flex-col justify-between">
                   <span className="text-[9px] font-sans font-bold text-amber-400 uppercase tracking-wider block">2. Teknik Servis</span>
                   <div className="text-sm font-black text-amber-300 my-1">
-                    +{formatMoney(retailProfitAnalysis.techServiceRev, 'TRY').formatted}
+                    +{formatMoney(retailProfitAnalysis.techServiceRev - retailProfitAnalysis.techServiceExternalCost, 'TRY').formatted}
                   </div>
-                  <span className="text-[8px] text-slate-400 font-sans">{retailProfitAnalysis.techServiceCount} Servis İşi Geliri</span>
+                  <span className="text-[8px] text-slate-400 font-sans" title={`Servis geliri ${formatMoney(retailProfitAnalysis.techServiceRev, 'TRY').formatted} − dış servis / fason maliyeti ${formatMoney(retailProfitAnalysis.techServiceExternalCost, 'TRY').formatted}`}>
+                    {retailProfitAnalysis.techServiceCount} İş{retailProfitAnalysis.techServiceExternalCost > 0 ? ` · Dış Servis −${formatMoney(retailProfitAnalysis.techServiceExternalCost, 'TRY').formatted}` : ' Geliri'}
+                  </span>
                 </div>
 
                 {/* 3. Faiz Geliri */}
@@ -1585,9 +1605,11 @@ export default function AdvancedReportsPage() {
                 <div className="bg-[#0d1322] border border-rose-500/30 rounded-lg p-2.5 flex flex-col justify-between">
                   <span className="text-[9px] font-sans font-bold text-rose-400 uppercase tracking-wider block">5. Yerel Masraflar</span>
                   <div className="text-sm font-black text-rose-400 my-1">
-                    -{formatMoney(retailProfitAnalysis.localExpTotal, 'TRY').formatted}
+                    -{formatMoney(retailProfitAnalysis.localExpTotal + retailProfitAnalysis.supplierServiceExpTotal, 'TRY').formatted}
                   </div>
-                  <span className="text-[8px] text-slate-400 font-sans">Kasa & Günlük Harcama</span>
+                  <span className="text-[8px] text-slate-400 font-sans" title={`Mağaza kasa harcamaları ${formatMoney(retailProfitAnalysis.localExpTotal, 'TRY').formatted} + tedarikçi hizmet alımları ${formatMoney(retailProfitAnalysis.supplierServiceExpTotal, 'TRY').formatted} (tedarikçi ödemeleri gider sayılmaz)`}>
+                    Kasa Harcaması + Hizmet Alımı
+                  </span>
                 </div>
 
                 {/* 6. POS Komisyon Kesintileri */}

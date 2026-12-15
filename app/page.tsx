@@ -11,6 +11,7 @@ import { LayoutDashboard, CreditCard, Landmark, Wallet, ArrowUpRight, ArrowDownL
 import toast, { Toaster } from 'react-hot-toast'
 import { logActivity } from '@/lib/audit'
 import { getExpensePeriodKey } from '@/lib/expense-months'
+import { classifySupplierDebt, isSupplierPaymentPosRow, SUPPLIER_COST_LABEL } from '@/lib/supplier-pnl'
 
 function getLocalTodayISO() {
   const now = new Date()
@@ -32,7 +33,7 @@ type ExpenseTransaction = { id: string; amount: number; currency?: string; excha
 type Company = { id: string; name: string; is_personal: boolean }
 
 type CustTx = { id: string; tx_date: string; description: string; customer_id: string; tx_type: string; amount: number; currency?: string; exchange_rate: number; company_id: string | null; invoice_lines?: any[]; created_at: string }
-type SuppTx = { id: string; tx_date: string; description: string; supplier_id: string; tx_type: string; amount: number; currency?: string; exchange_rate: number; company_id: string | null; created_at: string }
+type SuppTx = { id: string; tx_date: string; description: string; supplier_id: string; tx_type: string; amount: number; currency?: string; exchange_rate: number; company_id: string | null; created_at: string; is_detailed?: boolean | null }
 type StockTx = { id?: string; stock_id?: string | null; tx_date: string; tx_type: string; quantity: number; unit_price: number; currency: string; vat_rate?: number; description?: string; company_id: string | null }
 type SubTx = { id?: string; username?: string; full_name?: string; reference_note?: string; start_date: string; cost_price: number; sale_price: number; currency: string; company_id: string | null }
 type PosTx = { id: string; date: string; category_id: string; cash: number; card: number; cost: number; stock_id: string | null; company_id: string | null; description?: string | null }
@@ -205,7 +206,7 @@ export default function Home() {
       const { data: suppData } = await supabase.from('suppliers').select('id, company_name, balance, currency')
       setSuppliers(suppData || [])
 
-      const { data: suppTxData } = await fetchAllRows((from, to) => supabase.from('supplier_transactions').select('id, tx_date, description, supplier_id, tx_type, amount, currency, exchange_rate, company_id, created_at').order('id').range(from, to))
+      const { data: suppTxData } = await fetchAllRows((from, to) => supabase.from('supplier_transactions').select('id, tx_date, description, supplier_id, tx_type, amount, currency, exchange_rate, company_id, created_at, is_detailed').order('id').range(from, to))
       setSupplierTxs(suppTxData || [])
 
       const { data: bankData } = await supabase.from('bank_accounts').select('id, bank_name, account_name, balance, currency, company_id')
@@ -644,7 +645,8 @@ export default function Home() {
     isMatch(t.company_id) && 
     (isSelectedCompanyPersonal ? true : (!t.company_id || !companies.find(c => c.id === t.company_id)?.is_personal)) &&
     !t.description?.includes('[EXP-') && 
-    !t.description?.startsWith('Gider Ödemesi')
+    !t.description?.startsWith('Gider Ödemesi') &&
+    !isSupplierPaymentPosRow(t.description)
   ).reduce((acc, t) => acc + Number(t.cash) + Number(t.card), 0)
 
   const posExpTotalPers = isAdmin ? posTxs.filter(t => 
@@ -652,13 +654,20 @@ export default function Home() {
     isMatch(t.company_id) && 
     (t.company_id && companies.find(c => c.id === t.company_id)?.is_personal) &&
     !t.description?.includes('[EXP-') && 
-    !t.description?.startsWith('Gider Ödemesi')
+    !t.description?.startsWith('Gider Ödemesi') &&
+    !isSupplierPaymentPosRow(t.description)
   ).reduce((acc, t) => acc + Number(t.cash) + Number(t.card), 0) : 0
 
   const posCommTotalComm = bankCommTxs.filter(t => isMatch(t.company_id) && (isSelectedCompanyPersonal ? true : (!t.company_id || !companies.find(c => c.id === t.company_id)?.is_personal))).reduce((acc, t) => acc + (t.amount * (t.exchange_rate || 1)), 0)
 
-  const totalCommExpTry = commercialExpensesList.reduce((acc, e) => acc + (e.amount * (e.exchange_rate || 1)), 0) + posExpTotalComm + posCommTotalComm
-  const totalPersExpTry = personalExpensesList.reduce((acc, e) => acc + (e.amount * (e.exchange_rate || 1)), 0) + posExpTotalPers
+  // Stoksuz tedarikçi hizmet alımları gider; dış servis/fason maliyeti SMM'dir (lib/supplier-pnl.ts)
+  const isPersonalComp = (compId: string | null) => Boolean(compId && companies.find(c => c.id === compId)?.is_personal)
+  const supplierServiceDebts = supplierTxs.filter(t => isMatch(t.company_id) && classifySupplierDebt(t) === 'service_purchase')
+  const suppSvcComm = supplierServiceDebts.filter(t => isSelectedCompanyPersonal || (t.company_id && !isPersonalComp(t.company_id))).reduce((acc, t) => acc + t.amount * (t.exchange_rate || 1), 0)
+  const suppSvcPers = isAdmin ? supplierServiceDebts.filter(t => !t.company_id || isPersonalComp(t.company_id)).reduce((acc, t) => acc + t.amount * (t.exchange_rate || 1), 0) : 0
+
+  const totalCommExpTry = commercialExpensesList.reduce((acc, e) => acc + (e.amount * (e.exchange_rate || 1)), 0) + posExpTotalComm + posCommTotalComm + suppSvcComm
+  const totalPersExpTry = personalExpensesList.reduce((acc, e) => acc + (e.amount * (e.exchange_rate || 1)), 0) + posExpTotalPers + suppSvcPers
 
   const commExpBreakdown = visibleCompanies.filter(c => !c.is_personal).map(c => {
     const expTxsTotal = commercialExpensesList.filter(e => e.company_id === c.id).reduce((acc, e) => acc + (e.amount * (e.exchange_rate || 1)), 0)
@@ -666,10 +675,12 @@ export default function Home() {
       t.category_id === 'gider' && 
       t.company_id === c.id &&
       !t.description?.includes('[EXP-') && 
-      !t.description?.startsWith('Gider Ödemesi')
+      !t.description?.startsWith('Gider Ödemesi') &&
+      !isSupplierPaymentPosRow(t.description)
     ).reduce((acc, t) => acc + Number(t.cash) + Number(t.card), 0)
+    const suppSvcTotal = supplierServiceDebts.filter(t => t.company_id === c.id).reduce((acc, t) => acc + t.amount * (t.exchange_rate || 1), 0)
     const commTotal = bankCommTxs.filter(t => t.company_id === c.id).reduce((acc, t) => acc + (t.amount * (t.exchange_rate || 1)), 0)
-    return { id: c.id, name: c.name, total: expTxsTotal + posTxsTotal + commTotal }
+    return { id: c.id, name: c.name, total: expTxsTotal + posTxsTotal + suppSvcTotal + commTotal }
   }).filter(c => c.total > 0).sort((a, b) => b.total - a.total)
 
   const persExpBreakdown = isAdmin ? (() => {
@@ -1090,13 +1101,13 @@ export default function Home() {
         const cardAmt = Number(tx.card || 0)
         const amount = cashAmt + cardAmt
         if (tx.category_id === 'gider') {
-          if (!tx.description?.includes('[EXP-') && !tx.description?.startsWith('Gider Ödemesi')) {
+          // Tedarikçi ödemesi borç kapatmadır; maliyeti stok SMM'si veya tedarikçi borcundan gelir
+          if (!tx.description?.includes('[EXP-') && !tx.description?.startsWith('Gider Ödemesi') && !isSupplierPaymentPosRow(tx.description)) {
             pt.expense += amount
-            const isSuppPay = tx.description?.includes('[SUPP-') || tx.description?.startsWith('Tedarikçi Ödemesi')
             pt.expenseDetails.push({
               id: `pos_exp_${tx.id}`,
-              category: isSuppPay ? 'Mağaza Kasa (Tedarikçi Öd.)' : 'Mağaza Günlük Gider',
-              title: (tx.description || 'Mağaza Kasa Çıkışı').replace(/\s*\[SUPP-[^\]]+\]/g, ''),
+              category: 'Mağaza Günlük Gider',
+              title: tx.description || 'Mağaza Kasa Çıkışı',
               subtitle: `Kaynak: Mağaza POS Kasa${tx.date ? ` • ${formatDateTR(tx.date)}` : ''}`,
               companyName: getCompLabel(tx.company_id),
               amount
@@ -1160,6 +1171,26 @@ export default function Home() {
       }
     })
 
+    // 5b. Tedarikçi hizmet alımları (gider) ve dış servis / fason maliyeti (SMM) — borç tarihinde
+    supplierTxs.forEach(tx => {
+      const kind = classifySupplierDebt(tx)
+      if (!kind || !isMatch(tx.company_id)) return
+      if (!isSelectedCompanyPersonal && (!tx.company_id || isPersonalComp(tx.company_id))) return
+      const pt = findPoint(tx.tx_date)
+      if (!pt) return
+      const val = tx.amount * (tx.exchange_rate || 1)
+      const item: PnlBreakdownItem = {
+        id: `supp_${tx.id}`,
+        category: SUPPLIER_COST_LABEL[kind],
+        title: tx.description || SUPPLIER_COST_LABEL[kind],
+        subtitle: [suppliers.find(sp => sp.id === tx.supplier_id)?.company_name, formatDateTR(tx.tx_date)].filter(Boolean).join(' • '),
+        companyName: getCompLabel(tx.company_id),
+        amount: val
+      }
+      if (kind === 'outsourced_service') { pt.cost += val; pt.costDetails.push(item) }
+      else { pt.expense += val; pt.expenseDetails.push(item) }
+    })
+
     // 6. Faiz & Finansman Gelirleri (Mevduat / Günlük Faiz Geliri)
     bankInterestTxs.forEach(tx => {
       const bankObj = banks.find(b => b.id === tx.bank_account_id)
@@ -1220,7 +1251,7 @@ export default function Home() {
       profitTrend,
       posProfitTrend
     }
-  }, [pnlPeriod, customerTxs, customers, rawStocks, cashes, cards, bankCommTxs, subscriptions, stockTxs, commercialExpensesList, posTxs, techTickets, bankInterestTxs, banks, companies, isMatch, rates])
+  }, [pnlPeriod, customerTxs, customers, rawStocks, cashes, cards, bankCommTxs, subscriptions, stockTxs, commercialExpensesList, posTxs, techTickets, bankInterestTxs, banks, companies, isMatch, rates, supplierTxs, suppliers, isSelectedCompanyPersonal])
 
   const stockValuationData = useMemo(() => {
     const now = new Date()

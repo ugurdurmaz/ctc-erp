@@ -406,9 +406,13 @@ Ciro    = Σ customer_transactions(debt)×rate + Σ subscriptions.sale_price(TRY
         + Σ pos_transactions(≠gider).cash+card
 SMM     = Σ stock_transactions(out) qty×price(TRY) + Σ subscriptions.cost_price(TRY)
         + Σ pos_transactions(≠gider, stock_id IS NULL).cost        ← çift sayım koruması
-Gider   = Σ expense_transactions (ticari merkez)×rate + Σ pos_transactions(gider).cash+card
+        + Σ supplier_transactions(debt, "Dış Servis / Fason: …")×rate        ← dış servis maliyeti, borç tarihinde
+Gider   = Σ expense_transactions (ticari merkez)×rate
+        + Σ pos_transactions(gider, [EXP-]/[SUPP-] hariç).cash+card
+        + Σ supplier_transactions(debt, stoksuz hizmet alımı)×rate          ← baskı, çekim, nakliye…
 Net Kâr = Ciro − SMM − Gider
 ```
+**Tedarikçi kuralı (2026-12-15, `lib/supplier-pnl.ts`, AUDIT C-25) — tahakkuk esası:** tedarikçiye **ödeme** hiçbir zaman gider değildir (mağaza kasasından yapılan ödemenin `[SUPP-]` POS gider satırı yalnız kasa hesabı içindir). Borç (`debt`) sınıflandırması: `is_detailed` stoklu fatura → satışta SMM (burada sayılmaz); `… Kredi Alımı (N adet)` cüzdan yüklemesi → abonelik `cost_price` (sayılmaz); `Mağaza Hizmet Alımı …` → POS satır maliyeti (sayılmaz); açılış/devir → sayılmaz; `Dış Servis / Fason: …` → SMM; kalan stoksuz borç → Gider. Şahsi merkez kuralı giderlerle aynıdır. Aynı kural Raporlar köprü kartına da uygulanır (§7.12). 2026-12-15 öncesi P&L mağaza kasasından yapılan tedarikçi ödemelerini gider sayıyor, dış servis maliyetini hiç düşmüyordu.
 "Mağaza POS Kârı" kartı ise **stok durumuna bakmadan** tüm POS maliyetini düşer. Şahsi merkez giderleri Holding veya ticari şirket görünümlerinde ticari P&L'e girmez, ayrı kartta gösterilir; ancak filtrede doğrudan şahsi merkez (ör. Uğur Durmaz) seçildiğinde o merkezin kendi gelir-gider dengesini ve nakit akışını göstermek üzere P&L grafiğine ve gider toplamlarına dahil edilir.
 
 ### 6.8 Raporlar (Dönem Başı / Sonu Mizanı)
@@ -638,6 +642,7 @@ Her modül için: **amaç → ekran düzeni → yapılabilen işlemler → tetik
 - **Filtreler:** Merkez seçimi (şirket kısıtlı personeller için otomatik kilitli), dönem hapları (Son 7 Gün / Son 30 Gün / Bu Ay / Geçen Ay / Bu Yıl / Tüm Zamanlar / Özel İki Tarih Aralığı), **Raporu Yazdır** (A4 dikey tek sayfa optimizasyonu, `#printable-report` dışındaki her şey gizlenir, sıfır siyah ekonomik baskı CSS'i).
 - **Kapsamlı Analiz Raporu (`components/ComprehensiveAnalysisReportModal.tsx`) gelir kanalları tablosu:** "Nakit" ve "Kart / Banka / Cari" sütunları her satırda toplam ciroyu tamamlar. Teknik Servis satırında ikinci sütun nakit dışındaki tüm fişlerdir (kart + havale `bank` + veresiye); havale veya cari varsa altında `Kart · Havale · Cari` kırılımı gösterilir (2026-11-28).
 - **1. Mağaza Kâr & Perakende Satış Analizi Sekmesi:**
+  - **Köprü kartı tedarikçi kuralı (2026-12-15):** 2. Teknik Servis kartı `servis geliri − dış servis / fason maliyeti` gösterir; 5. kart `mağaza kasa harcaması + tedarikçi hizmet alımı`dır, `[SUPP-]` tedarikçi ödemeleri gider sayılmaz (§6.7).
   - **Canlı Hesaplama & P&L Mutabakat Köprüsü:** Genel Durum ekranındaki Mağaza Kârı ile Net Ticari Kâr arasındaki bağlantıyı (`Mağaza Kârı + Teknik Servis Geliri − Sabit/Genel Giderler − Yerel Mağaza Masrafları − POS Komisyon Kesintileri = Net Ticari Kâr`) kuran 6 adımlı köprü kartı.
   - **5'li Yönetici KPI Sayaçları:** Perakende Satış Cirosu (Nakit ve Kart kırılımlı), Satışların Maliyeti (COGS - satılan ürünlerin stok/geliş maliyeti), Net Mağaza Kârı (ve % net kâr marjı), Toplam İşlem/Fiş Adedi (ve sepet ortalaması), En Çok Kâr Getiren Kategori (ve kâr tutarı/marjı).
   - **Kategori Bazlı Satış, Maliyet & Kârlılık Tablosu:** Aksesuar, Oyun & Program, DVD & Hariciye, Orijinal Film/Oyun, Diğer Gelirler, Servis Satışları, Fotokopi kategorilerinin işlem adedi, nakit hasılat, kartlı hasılat, toplam ciro, maliyet, net kâr, kâr marjı (%) ve ciro payı (%).
