@@ -9,6 +9,7 @@ import { fetchAllRows } from '@/lib/fetch-all'
 import { barcodeContains, matchesBarcodeExactly, normalizeBarcode } from '@/lib/barcode'
 import { logActivity } from '@/lib/audit'
 import { useAuth } from '@/lib/auth-context'
+import { externalExpenseCells } from './externalExpenseCells'
 import toast, { Toaster } from 'react-hot-toast'
 
 const CATEGORIES = [
@@ -1342,10 +1343,7 @@ export default function RetailPOSPage() {
 
             if (matchedExt) {
               matchedExternalIds.add(matchedExt.id);
-              // Açıklamayı temiz isimle güncelle (örn: "Gider Ödemesi [Bilgisayar Hastanesi] - ..." yerine "...")
-              if (matchedExt.description && r.description !== matchedExt.description) {
-                r.description = matchedExt.description;
-              }
+              Object.assign(r, externalExpenseCells(matchedExt, formatValue));
               r.transferId = matchedExt.transfer_id;
               r.isExternalExpense = true;
               return true;
@@ -1369,23 +1367,13 @@ export default function RetailPOSPage() {
 
             if (missingExtTxs.length > 0) {
               const newExtRows: RetailRow[] = missingExtTxs.map(ext => {
-                const isCard = ext.paymentType === 'card';
-                const isCash = ext.paymentType === 'cash';
-                const isBank = ext.paymentType === 'bank';
-                const desc = isBank 
-                  ? (ext.description.includes('[Banka') ? ext.description : `${ext.description} [Banka: ${formatValue(ext.amount)} ₺]`)
-                  : (ext.description || 'Gider Ödemesi');
-
                 return {
                   id: `gider-ext-${ext.id}`,
                   categoryId: EXPENSE_CATEGORY_ID,
-                  description: desc,
                   stockId: null,
                   supplierId: null,
                   quantity: '1',
-                  cost: formatValue(Number(ext.amount)),
-                  cash: isCash ? formatValue(Number(ext.amount)) : '',
-                  card: isCard ? formatValue(Number(ext.amount)) : '',
+                  ...externalExpenseCells(ext, formatValue),
                   transferId: ext.transfer_id || `EXP-${ext.id}`,
                   isExternalExpense: true
                 };
@@ -1548,6 +1536,7 @@ export default function RetailPOSPage() {
               cost: (r.cost !== null && r.cost !== undefined && r.cost !== '') ? ((Number(r.cost) === 0 && (parseValue(r.cash) > 0 || parseValue(r.card) > 0)) ? '0,00' : formatValue(r.cost)) : (r.cash ? formatValue(r.cash) : (r.card ? formatValue(r.card) : '')),
               cash: formatValue(r.cash), 
               card: formatValue(r.card),
+              ...(matchedExt ? externalExpenseCells(matchedExt, formatValue) : {}),
               transferId: matchedExt?.transfer_id || null,
               isExternalExpense: !!matchedExt
             });
@@ -1556,23 +1545,13 @@ export default function RetailPOSPage() {
           // pos_transactions tablosunda henüz yer almayan harici giderleri ekle
           externalCashTxs.forEach(ext => {
             if (!processedExternalIds.has(ext.id)) {
-              const isCard = ext.paymentType === 'card';
-              const isCash = ext.paymentType === 'cash';
-              const isBank = ext.paymentType === 'bank';
-              const desc = isBank 
-                ? (ext.description.includes('[Banka') ? ext.description : `${ext.description} [Banka: ${formatValue(ext.amount)} ₺]`)
-                : (ext.description || 'Gider Ödemesi');
-
               newRows.push({
                 id: `gider-ext-${ext.id}`,
                 categoryId: EXPENSE_CATEGORY_ID,
-                description: desc,
                 stockId: null,
                 supplierId: null,
                 quantity: '1',
-                cost: formatValue(Number(ext.amount)),
-                cash: isCash ? formatValue(Number(ext.amount)) : '',
-                card: isCard ? formatValue(Number(ext.amount)) : '',
+                ...externalExpenseCells(ext, formatValue),
                 transferId: ext.transfer_id || `EXP-${ext.id}`,
                 isExternalExpense: true
               });
@@ -3073,6 +3052,8 @@ export default function RetailPOSPage() {
                         inputMode="decimal" 
                         placeholder={index === 0 ? "0,00" : ""} 
                         value={row.cash} 
+                        readOnly={isExt}
+                        title={isExt ? 'Tutar Genel Giderler kaydından gelir; değiştirmek için Giderler sayfasını kullanın' : undefined}
                         onChange={(e) => handleInputChange(row.id, 'cash', e.target.value)} 
                         onBlur={(e) => handleInputBlur(row.id, 'cash', e.target.value)} 
                         className="w-[55px] shrink-0 bg-transparent pr-1 pl-0.5 py-1 text-amber-400 text-right focus:outline-none focus:bg-amber-900/20 border-r border-slate-700 font-mono font-normal placeholder:text-amber-900/40 transition-colors" 
@@ -3082,6 +3063,8 @@ export default function RetailPOSPage() {
                         inputMode="decimal" 
                         placeholder={index === 0 ? "0,00" : ""} 
                         value={row.card} 
+                        readOnly={isExt}
+                        title={isExt ? 'Tutar Genel Giderler kaydından gelir; değiştirmek için Giderler sayfasını kullanın' : undefined}
                         onChange={(e) => handleInputChange(row.id, 'card', e.target.value)} 
                         onBlur={(e) => handleInputBlur(row.id, 'card', e.target.value)} 
                         className="w-[55px] shrink-0 bg-transparent pr-1 pl-0.5 py-1 text-purple-400 text-right focus:outline-none focus:bg-amber-900/20 font-mono font-normal placeholder:text-purple-900/40 transition-colors" 
