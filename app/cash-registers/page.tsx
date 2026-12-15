@@ -16,6 +16,7 @@ function getLocalTodayISO() { const now = new Date(); return `${now.getFullYear(
 function formatDateTR(dateStr: string) { if (!dateStr) return ''; const parts = dateStr.split('-'); if (parts.length === 3) return `${parts[2]}.${parts[1]}.${parts[0]}`; return dateStr }
 
 import { logActivity } from '@/lib/audit'
+import EditCashTxModal, { getCashTxEditBlockReason, type EditableCashTx } from './EditCashTxModal'
 
 export default function CashRegistersPage() {
   const { matchesCompany, selectedCompanyId } = useCompany()
@@ -48,6 +49,8 @@ export default function CashRegistersPage() {
   const [transferRate, setTransferRate] = useState('1')
   const [transferTargetAmount, setTransferTargetAmount] = useState('')
   const [targetCurrency, setTargetCurrency] = useState('TRY')
+
+  const [editingTx, setEditingTx] = useState<EditableCashTx | null>(null)
 
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean; title: string; message: string; confirmText: string; cancelText: string; isDanger: boolean; onConfirm: () => void;
@@ -313,6 +316,12 @@ export default function CashRegistersPage() {
       fetchTransactions(selectedCashId); fetchCashes(); fetchBanks()
       toast.success(`${targetName} hesabına başarıyla transfer yapıldı.`)
     } catch (err: any) { toast.error("Transfer Hatası: " + err.message) }
+  }
+
+  async function handleEditTransaction(t: CashTransaction) {
+    const reason = await getCashTxEditBlockReason(t)
+    if (reason) return toast.error(reason)
+    setEditingTx(t)
   }
 
   async function handleDeleteTransaction(txId: string, amount: number, type: 'in' | 'out', isTransfer: boolean, transferId?: string) {
@@ -613,7 +622,7 @@ export default function CashRegistersPage() {
                             <td className="p-2.5 text-right text-emerald-400 font-medium align-top">{t.tx_type === 'in' ? formatMoney(t.amount, t.currency).formatted : '-'}</td>
                             <td className="p-2.5 text-right text-rose-400 font-medium align-top">{t.tx_type === 'out' ? formatMoney(t.amount, t.currency).formatted : '-'}</td>
                             <td className="p-2.5 text-right text-slate-300 font-medium align-top bg-slate-800/10">{formatMoney(t.running_balance, t.currency).formatted}</td>
-                            <td className="p-2.5 text-center align-top"><div className="flex items-center justify-center gap-2"><button onClick={() => handleDeleteTransaction(t.id, t.amount, t.tx_type, t.is_transfer, t.transfer_id)} className="text-slate-600 hover:text-rose-400 transition" title="Sil"><Trash2 size={12} /></button></div></td>
+                            <td className="p-2.5 text-center align-top"><div className="flex items-center justify-center gap-2"><button onClick={() => handleEditTransaction(t)} className="text-slate-600 hover:text-emerald-400 transition" title="Düzenle"><Edit3 size={12} /></button><button onClick={() => handleDeleteTransaction(t.id, t.amount, t.tx_type, t.is_transfer, t.transfer_id)} className="text-slate-600 hover:text-rose-400 transition" title="Sil"><Trash2 size={12} /></button></div></td>
                           </tr>
                       ))}
                     </tbody>
@@ -624,6 +633,17 @@ export default function CashRegistersPage() {
           ) : (<div className="flex-1 flex flex-col items-center justify-center p-8 m-4 border border-dashed border-slate-700/60 rounded-xl bg-slate-800/10 text-slate-500 shadow-inner z-0"><Wallet size={48} className="mb-4 opacity-70 text-emerald-400 animate-bounce" /><p className="text-sm font-bold text-slate-400">Lütfen soldan bir kasa seçin</p></div>)}
         </div>
       </div>
+
+      {editingTx && (
+        <EditCashTxModal
+          tx={editingTx}
+          companies={companies}
+          onClose={() => setEditingTx(null)}
+          onSaved={() => { setEditingTx(null); if (selectedCashId) fetchTransactions(selectedCashId); fetchCashes(); fetchBanks() }}
+          recalcCash={recalculateAbsoluteCashBalance}
+          recalcBank={recalculateAbsoluteBankBalance}
+        />
+      )}
 
       {/* --- ÖZEL ONAY MODALI --- */}
       {confirmDialog.isOpen && (

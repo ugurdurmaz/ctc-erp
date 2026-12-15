@@ -478,6 +478,7 @@ Her modül için: **amaç → ekran düzeni → yapılabilen işlemler → tetik
 - Hareket ekle: tarih, merkez, yön, açıklama, tutar (kasa para biriminde).
 - Virman: transfer tarihi (`tx_date`), hedef banka veya başka kasa seçimi; farklı para biriminde kur ve hedef tutar alanları çift yönlü hesaplanır. İki bacak aynı `TRF-` id'siyle yazılır.
 - Silme: `SUPP-/CUST-/EXP-/POS-` ön ekli hareketler kaynak modülden silinmelidir; ancak kaynak kayıt sistemde silinmişse (yetim kayıt), ekran kullanıcıya "Yetim Hareketi Sil" onayı sunarak kaydın silinmesine ve bakiyenin düzeltilmesine izin verir. `TRF-` silinirse karşı bacak da silinir.
+- Düzenleme (2026-12-15, `app/cash-registers/EditCashTxModal.tsx`): her hareket satırında Sil'in yanında Düzenle (`Edit3`) butonu. Elle girilmiş harekette tarih, merkez, yön, açıklama ve tutar değişir, ardından kasa bakiyesi mutlak olarak yeniden hesaplanır. Transferde (`is_transfer` + `TRF-`) tarih ve tutar karşı bacakla (kasa/banka) birlikte güncellenir, yön kilitlidir, açıklama/merkez yalnız bu bacakta değişir; bacaklar farklı para birimi/kurla yazılmışsa tutar değişikliği reddedilir (sil + yeniden gir). `SUPP-/CUST-/EXP-` (kaynağı duruyorsa), `POS-/PARTNER-/LOAN-/SRV-` hareketleri ve açılış bakiyesi burada düzenlenmez; kullanıcı kaynak modüle / kasa düzenleme butonuna yönlendirilir. Her düzenleme `audit_logs`'a eski/yeni hâliyle `UPDATE` düşer.
 
 ### 7.4 Banka Hesapları `/bank-accounts`
 - **Açılış / Devir Bakiyesi (±) ve KMH / Ek Hesap Limiti (`kmh_limit`) Desteği**:
