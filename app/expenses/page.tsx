@@ -12,6 +12,7 @@ import {
   AlertCircle, Check, ArrowUpRight, List, LayoutGrid, ArrowRightLeft, User
 } from 'lucide-react'
 import { logActivity } from '@/lib/audit'
+import { syncPosExpenseCopy } from '@/lib/pos-expense-sync'
 import { useAuth } from '@/lib/auth-context'
 import { useCompany } from '@/lib/company-context'
 import { getExpensePeriodKey } from '@/lib/expense-months'
@@ -1147,6 +1148,14 @@ export default function ExpensesPage() {
           newCompName,
           finalCompId
         )
+      }
+
+      // 4. Mağaza Z-raporundaki kopyayı (varsa) eşitle; başarısızlık gider güncellemesini geri almaz
+      try {
+        await syncPosExpenseCopy(editingExpense, { ...editingExpense, ...updatePayload, transfer_id: updatedTx?.transfer_id ?? editingExpense.transfer_id })
+      } catch (syncErr) {
+        console.error('Mağaza gider kopyası eşitlenemedi:', syncErr)
+        toast.error('Gider güncellendi ancak Mağaza ekranındaki kaydı eşitlenemedi. Mağaza sayfası açılışta güncel tutarı yine gösterir.')
       }
 
       const oldSourceLabel = getPaymentSourceName(editingExpense.payment_source_type, editingExpense.payment_source_id)
