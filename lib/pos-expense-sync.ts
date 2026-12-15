@@ -19,9 +19,6 @@ export type PosCopySyncResult = 'none' | 'updated' | 'deleted'
 
 const TAG_REGEX = /\[(EXP-[^\]]+)\]/
 
-const formatTr = (n: number) =>
-  n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-
 function readPosConfig(): PosConfig {
   try {
     return JSON.parse(localStorage.getItem('ctc_pos_config') || '{}') as PosConfig
@@ -52,9 +49,8 @@ async function isVisibleInStore(next: ExpenseSnapshot, config: PosConfig): Promi
 function buildCopyFields(next: ExpenseSnapshot, tag: string) {
   const amountTry = Number(next.amount) * (next.currency && next.currency !== 'TRY' ? Number(next.exchange_rate) || 1 : 1)
   const type = next.payment_source_type
-  const bankNote = type === 'bank' ? ` [Banka: ${formatTr(amountTry)} ₺]` : ''
   return {
-    description: `${next.description.trim()}${bankNote} [${tag}]`,
+    description: `${next.description.trim()} [${tag}]`,
     cost: amountTry,
     cash: type === 'cash' ? amountTry : 0,
     card: type === 'card' ? amountTry : 0,

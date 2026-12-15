@@ -38,6 +38,7 @@ type RetailRow = {
   card: string;
   transferId?: string | null;
   isExternalExpense?: boolean;
+  bankAmount?: string;
 }
 
 type Supplier = {
@@ -3047,6 +3048,15 @@ export default function RetailPOSPage() {
                           </button>
                         )}
                       </div>
+                      {row.bankAmount ? (
+                        <div
+                          className="w-[110px] shrink-0 flex items-center justify-end gap-1 pr-1 py-1 font-mono text-sky-300 bg-sky-950/20"
+                          title={`Bankadan ödendi: ${row.bankAmount} ₺ — mağaza kasası ve kart toplamına girmez`}
+                        >
+                          <Landmark size={10} className="text-sky-400/80 shrink-0" />
+                          <span>{row.bankAmount}</span>
+                        </div>
+                      ) : (<>
                       <input 
                         type="text" 
                         inputMode="decimal" 
@@ -3069,6 +3079,7 @@ export default function RetailPOSPage() {
                         onBlur={(e) => handleInputBlur(row.id, 'card', e.target.value)} 
                         className="w-[55px] shrink-0 bg-transparent pr-1 pl-0.5 py-1 text-purple-400 text-right focus:outline-none focus:bg-amber-900/20 font-mono font-normal placeholder:text-purple-900/40 transition-colors" 
                       />
+                      </>)}
                     </div>
                     );
                   })}
