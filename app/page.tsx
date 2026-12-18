@@ -12,6 +12,7 @@ import toast, { Toaster } from 'react-hot-toast'
 import { logActivity } from '@/lib/audit'
 import { getExpensePeriodKey } from '@/lib/expense-months'
 import { classifySupplierDebt, isSupplierPaymentPosRow, SUPPLIER_COST_LABEL } from '@/lib/supplier-pnl'
+import { needsCardSettlement } from '@/lib/card-settlement'
 
 function getLocalTodayISO() {
   const now = new Date()
@@ -1854,8 +1855,7 @@ export default function Home() {
 
       const card = cards.find(c => c.id === exp.payment_source_id)
       if (!card) return
-      const isCrossEntity = !card.company_id || card.company_id !== exp.company_id
-      if (!isCrossEntity) return
+      if (!needsCardSettlement(exp.company_id, card, banks, cashes)) return
 
       const settlementTx = cardTxs.find(tx => (tx.transfer_id === `EXP-SETTLE-${exp.id}` || tx.description?.includes(`[EXP-SETTLE-${exp.id}]`)) && tx.tx_type === 'payment')
       const isPaid = !!settlementTx || settledTransferKeys.has(`EXP-SETTLE-${exp.id}`)
@@ -1900,7 +1900,7 @@ export default function Home() {
       if (!a.isPaid && b.isPaid) return -1
       return a.diffDays - b.diffDays
     })
-  }, [recurringTemplates, expenses, filteredLoans, cards, cardTxs, settledTransferKeys, currentYearMonth, currentDay, currentMonthDate, todayMidnight, isMatch, rates])
+  }, [recurringTemplates, expenses, banks, cashes, filteredLoans, cards, cardTxs, settledTransferKeys, currentYearMonth, currentDay, currentMonthDate, todayMidnight, isMatch, rates])
 
   // 2. Geçmiş aylardan sarkan ödenmemişler (Sabit Giderler + Kredi Taksitleri)
   const pastUnpaidDuesList = useMemo(() => {
@@ -2014,8 +2014,7 @@ export default function Home() {
 
       const card = cards.find(c => c.id === exp.payment_source_id)
       if (!card) return
-      const isCrossEntity = !card.company_id || card.company_id !== exp.company_id
-      if (!isCrossEntity) return
+      if (!needsCardSettlement(exp.company_id, card, banks, cashes)) return
 
       const expDate = exp.tx_date || exp.created_at?.substring(0, 10)
       if (!expDate || expDate >= `${currentYearMonth}-01`) return
@@ -2052,7 +2051,7 @@ export default function Home() {
     })
 
     return list.sort((a, b) => b.daysOverdue - a.daysOverdue)
-  }, [recurringTemplates, expenses, filteredLoans, cards, cardTxs, settledTransferKeys, currentYearMonth, isMatch, rates])
+  }, [recurringTemplates, expenses, banks, cashes, filteredLoans, cards, cardTxs, settledTransferKeys, currentYearMonth, isMatch, rates])
 
   const filteredCurrentMonthDues = useMemo(() => {
     if (duesTypeFilter === 'all') return currentMonthDuesList

@@ -16,6 +16,7 @@ import { syncPosExpenseCopy } from '@/lib/pos-expense-sync'
 import { useAuth } from '@/lib/auth-context'
 import { useCompany } from '@/lib/company-context'
 import { getExpensePeriodKey } from '@/lib/expense-months'
+import { needsCardSettlement } from '@/lib/card-settlement'
 
 export type CategoryType = 'fixed' | 'variable'
 
@@ -2885,7 +2886,7 @@ export default function ExpensesPage() {
                           <div className="mb-1 font-medium">{t.description}</div>
                           {t.payment_source_type && t.payment_source_id && (() => {
                             const card = t.payment_source_type === 'card' ? (allCards.find(c => c.id === t.payment_source_id) || cards.find(c => c.id === t.payment_source_id)) : null
-                            const isCommonCard = t.payment_source_type === 'card' && !!t.company_id && !!card && (!card.company_id || card.company_id !== t.company_id)
+                            const isCommonCard = t.payment_source_type === 'card' && needsCardSettlement(t.company_id, card, banks, cashes)
                             const isSettled = isCommonCard ? (cardTxs.some(ctx => (ctx.transfer_id === `EXP-SETTLE-${t.id}` || ctx.description?.includes(`[EXP-SETTLE-${t.id}]`)) && ctx.tx_type === 'payment') || settledTransferKeys.has(`EXP-SETTLE-${t.id}`)) : false
 
                             return (
