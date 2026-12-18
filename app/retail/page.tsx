@@ -838,7 +838,7 @@ export default function RetailPOSPage() {
   }
 
   const syncForwardBalances = async () => {
-    const { data: days } = await fetchAllRows((from, to) => supabase.from('pos_daily_summaries').select('date').order('date', { ascending: true }).order('id').range(from, to))
+    const { data: days } = await fetchAllRows((from, to) => supabase.from('pos_daily_summaries').select('date').order('date', { ascending: true }).range(from, to))
     if (!days || days.length === 0) return
 
     let firstDayOpening = 0;
