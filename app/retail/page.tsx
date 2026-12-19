@@ -918,6 +918,10 @@ export default function RetailPOSPage() {
               } else if (ext.tx_type === 'in' && isExternalCashInflowTx(ext)) {
                 cashIn += Number(ext.amount || 0);
               }
+              if (isCashRegisterTransferTx(ext)) {
+                if (ext.tx_type === 'out') cashOut += Number(ext.amount || 0);
+                else cashIn += Number(ext.amount || 0);
+              }
             });
           }
         } catch (e) {
