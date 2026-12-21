@@ -60,7 +60,7 @@ async function fetchScheduleInput(): Promise<ScheduleInput | null> {
     const [rates, loans, cards, cardTxs, templates, expenses, suppliers, banks] = await Promise.all([
       fetchRates(),
       supabase.from('bank_loans').select('id, bank_name, loan_name, company_id, currency, status, installments_plan').eq('status', 'active'),
-      supabase.from('credit_cards').select('id, name, cutoff_day, company_id'),
+      supabase.from('credit_cards').select('id, name, cutoff_day, due_day, company_id'),
       fetchAllRows((from, to) => supabase.from('card_transactions').select('card_id, tx_date, tx_type, amount').order('id').range(from, to)),
       supabase.from('expense_categories').select('id, name, created_at').like('name', `${TEMPLATE_PREFIX}%`),
       fetchAllRows((from, to) => supabase.from('expense_transactions').select('tx_date, created_at, description, transfer_id, company_id, category_id, amount').gte('tx_date', expensesFrom).order('id').range(from, to)),

@@ -263,7 +263,7 @@ Bazı kayıtlar **açıklama string'i ile** tanınır. Bu metinler değiştirili
 **`bank_accounts`** — `bank_name`, `account_name`, `iban`, `balance` (türev), `kmh_limit` (KMH/Ek Hesap limiti), `currency`, `company_id?`
 **`bank_transactions`** — `cash_transactions` ile aynı + `bank_account_id`, `status (pending|completed)`
 
-**`credit_cards`** — `name`, `card_limit`, `cutoff_day (1-31)`, `current_debt` (türev), `card_color`, `company_id?`
+**`credit_cards`** — `name`, `card_limit`, `cutoff_day (1-31)` (ekstre/kesim günü), `due_day? (1-31)` (son ödeme günü; NULL → kesim + 10 gün, 2026-12-21), `current_debt` (türev), `card_color`, `company_id?`
 **`card_transactions`** — `card_id`, `company_id?`, `tx_date`, `description`, `tx_type (expense|payment)`, `amount`, `transfer_id?`
 **`credit_card_transactions`** — ⚠️ **Yalnızca `retail/page.tsx` kullanır.** `credit_card_id`, `company_id`, `tx_date`, `description`, `tx_type ('out')`, `amount`. Diğer tüm modüller `card_transactions` kullanır (bkz. §10 KRİTİK-1).
 
@@ -423,7 +423,7 @@ Geriye dönük hesaplama: `closing = current − future_in + future_out`, `openi
 
 Yan etkisiz hesap motoru; hiçbir tabloya yazmaz. Kalemler:
 - **Kredi taksiti:** `bank_loans.status='active'` kredilerin `installments_plan` içinde `status!='paid'` taksitleri, kendi `due_date`'iyle.
-- **Kredi kartı:** kart başına tek kalem = `card_transactions`'tan hesaplanan güncel toplam borç (taksitli harcamalar dahil; ERP taksit tutmadığı için ekstre tutarı bilinemez). Son ödeme günü = hesap kesimi + 10 gün (tahmini, `CARD_DUE_OFFSET_DAYS`). Son kesimden sonra `payment` kaydı varsa kalem bir sonraki kesimin son ödeme gününe kayar; yoksa ve gün geçtiyse "gecikmiş" görünür.
+- **Kredi kartı:** kart başına tek kalem = `card_transactions`'tan hesaplanan güncel toplam borç (taksitli harcamalar dahil; ERP taksit tutmadığı için ekstre tutarı bilinemez). Son ödeme günü = kesimden sonraki ilk `due_day` günü (`cardDueDateForCutoff`); `due_day` boşsa hesap kesimi + 10 gün (tahmini, `CARD_DUE_OFFSET_DAYS`). Son kesimden sonra `payment` kaydı varsa kalem bir sonraki kesimin son ödeme gününe kayar; yoksa ve gün geçtiyse "gecikmiş" görünür.
 - **Sabit gider:** `REC_TEMPLATE::` şablonları, geçmiş 3 ay + bu ay + 11 ay. Ödendi eşlemesi ana sayfadaki kuralla aynıdır (`getExpensePeriodKey`; `transfer_id` şablon id'si, açıklamada şablon adı veya aynı merkez + aynı tutar). Tutarı 0 olan şablon "Faturaya göre" görünür, toplama girmez.
 - **Vadesiz borçlar:** `suppliers.balance > 0` (merkez `tax_number`'daki uuid'den) ve `bank_accounts.balance < 0` (KMH).
 - Merkez filtresi TopBar'daki global seçimdir (`useCompany().matchesCompany`, ortak kalemler dahil). Döviz güncel kurla TRY'ye çevrilir.

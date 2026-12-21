@@ -55,7 +55,7 @@ export default function OpenDebtsPanel({ openDebts, companyName }: Props) {
       <div className="bg-[#0a0f1d] border border-slate-800/60 rounded-2xl p-4 text-[11px] text-slate-400 space-y-2">
         <h3 className="flex items-center gap-1.5 text-[10px] font-black text-slate-300 uppercase tracking-wider"><Info size={12} /> Nasıl hesaplanır?</h3>
         <p><b className="text-indigo-300">Kredi taksitleri</b> ödeme planındaki ödenmemiş taksitlerdir.</p>
-        <p><b className="text-fuchsia-300">Kredi kartı</b> kalemi kartın güncel toplam borcudur (taksitli harcamalar dahil); ERP taksit bilgisini tutmadığı için ekstre tutarını bankadan teyit edin. Son ödeme günü hesap kesiminden {CARD_DUE_OFFSET_DAYS} gün sonra varsayılır; kesimden sonra ödeme kaydı varsa bir sonraki döneme kayar.</p>
+        <p><b className="text-fuchsia-300">Kredi kartı</b> kalemi kartın güncel toplam borcudur (taksitli harcamalar dahil); ERP taksit bilgisini tutmadığı için ekstre tutarını bankadan teyit edin. Son ödeme günü kartta tanımlı son ödeme gününden alınır; tanımlı değilse hesap kesiminden {CARD_DUE_OFFSET_DAYS} gün sonra varsayılır; kesimden sonra ödeme kaydı varsa bir sonraki döneme kayar.</p>
         <p><b className="text-amber-300">Sabit giderler</b> Genel Giderler&apos;deki şablonlardan gelir; o ay ödenmiş olanlar listelenmez. Tutarı 0 olan şablonlar &quot;Faturaya göre&quot; görünür ve toplama katılmaz.</p>
         <p>Döviz tutarları güncel kurla TL&apos;ye çevrilir.</p>
       </div>

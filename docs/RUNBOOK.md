@@ -237,7 +237,7 @@ create table if not exists bank_transactions (
 
 create table if not exists credit_cards (
   id uuid primary key default gen_random_uuid(),
-  name text not null, card_limit numeric default 0, cutoff_day int default 1,
+  name text not null, card_limit numeric default 0, cutoff_day int default 1, due_day int,  -- due_day: supabase/credit_cards_due_day.sql
   current_debt numeric not null default 0, card_color text,
   company_id uuid references companies(id) on delete restrict,
   created_at timestamptz default now()

@@ -35,7 +35,7 @@ export interface Rates { USD: number; EUR: number }
 
 interface LoanInstallment { installment_no: number; due_date?: string; total_amount?: number; principal_amount?: number; interest_amount?: number; status?: string }
 export interface LoanRow { id: string; bank_name: string; loan_name: string; company_id: string | null; currency?: string | null; status: string; installments_plan?: LoanInstallment[] | null }
-export interface CardRow { id: string; name: string; cutoff_day?: number | null; company_id: string | null }
+export interface CardRow { id: string; name: string; cutoff_day?: number | null; due_day?: number | null; company_id: string | null }
 export interface CardTxRow { card_id: string; tx_date: string; tx_type: string; amount: number }
 export interface TemplateRow { id: string; title: string; company_id: string | null; category_id: string; amount: number; currency: string; due_day: number; note?: string; start_month?: string; skipped_months: string[]; created_at?: string }
 export interface ExpenseRow { tx_date?: string | null; created_at?: string | null; description?: string | null; transfer_id?: string | null; company_id?: string | null; category_id?: string | null; amount: number }
@@ -127,6 +127,14 @@ function buildLoanItems(loans: LoanRow[], rates: Rates): DebtItem[] {
   return items
 }
 
+// Son ödeme günü tanımlıysa kesimden sonraki ilk o gün; değilse kesim + CARD_DUE_OFFSET_DAYS.
+export function cardDueDateForCutoff(cutoffIso: string, dueDay?: number | null): string {
+  if (!dueDay) return addDays(cutoffIso, CARD_DUE_OFFSET_DAYS)
+  const cutoffMonth = monthKeyOf(cutoffIso)
+  const sameMonth = clampedDay(cutoffMonth, dueDay)
+  return sameMonth > cutoffIso ? sameMonth : clampedDay(addMonths(cutoffMonth, 1), dueDay)
+}
+
 function lastCutoffOnOrBefore(today: string, cutoffDay: number): string {
   const thisMonth = clampedDay(monthKeyOf(today), cutoffDay)
   return thisMonth <= today ? thisMonth : clampedDay(addMonths(monthKeyOf(today), -1), cutoffDay)
@@ -140,7 +148,7 @@ function buildCardItems(cards: CardRow[], cardTxs: CardTxRow[], today: string): 
     const cutoffDay = card.cutoff_day || 1
     const lastCutoff = lastCutoffOnOrBefore(today, cutoffDay)
     const nextCutoff = clampedDay(addMonths(monthKeyOf(lastCutoff), 1), cutoffDay)
-    const lastDue = addDays(lastCutoff, CARD_DUE_OFFSET_DAYS)
+    const lastDue = cardDueDateForCutoff(lastCutoff, card.due_day)
     let totalDebt = 0
     let lastPaymentAfterCutoff: string | null = null
     for (const tx of cardTxs) {
@@ -151,7 +159,7 @@ function buildCardItems(cards: CardRow[], cardTxs: CardTxRow[], today: string): 
     }
     if (totalDebt <= EPS) continue
     const awaitingPayment = !lastPaymentAfterCutoff
-    const dueDate = awaitingPayment ? lastDue : addDays(nextCutoff, CARD_DUE_OFFSET_DAYS)
+    const dueDate = awaitingPayment ? lastDue : cardDueDateForCutoff(nextCutoff, card.due_day)
     const subtitle = lastPaymentAfterCutoff
       ? `Son ekstre ödendi (${formatShort(lastPaymentAfterCutoff)}) · sonraki kesim ${formatShort(nextCutoff)}`
       : dueDate < today

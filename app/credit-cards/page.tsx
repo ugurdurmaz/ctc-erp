@@ -14,6 +14,7 @@ type Card = {
   name: string
   card_limit: number
   cutoff_day: number
+  due_day?: number | null
   current_debt: number
   card_color: string
   sort_order?: number | null
@@ -67,6 +68,7 @@ export default function CreditCardsPage() {
   const [cardName, setCardName] = useState('')
   const [cardLimit, setCardLimit] = useState('')
   const [cutoffDay, setCutoffDay] = useState('15')
+  const [dueDay, setDueDay] = useState('')
   const [openingDebt, setOpeningDebt] = useState('')
   const [cardColor, setCardColor] = useState(CARD_COLORS[0].value)
   const [cardCompanyId, setCardCompanyId] = useState('common')
@@ -279,7 +281,7 @@ export default function CreditCardsPage() {
 
   function openAddModal() {
     setEditingCardId(null)
-    setCardName(''); setCardLimit(''); setCutoffDay('15'); setOpeningDebt(''); setCardColor(CARD_COLORS[0].value)
+    setCardName(''); setCardLimit(''); setCutoffDay('15'); setDueDay(''); setOpeningDebt(''); setCardColor(CARD_COLORS[0].value)
     const defaultComp = isRestricted && profile?.allowed_companies?.[0] 
       ? profile.allowed_companies[0] 
       : ((selectedCompanyId !== 'all' && selectedCompanyId !== 'multiple') ? selectedCompanyId : 'common')
@@ -297,6 +299,7 @@ export default function CreditCardsPage() {
     setCardName(card.name); 
     setCardLimit(card.card_limit.toString()); 
     setCutoffDay(card.cutoff_day.toString()); 
+    setDueDay(card.due_day ? card.due_day.toString() : '');
     setCardColor(card.card_color || CARD_COLORS[0].value); 
     setCardCompanyId(card.company_id || (isRestricted && profile?.allowed_companies?.[0] ? profile.allowed_companies[0] : 'common'));
     setOpeningDebt('');
@@ -317,6 +320,8 @@ export default function CreditCardsPage() {
     if (!cardName) return
     const limitNum = parseFloat(cardLimit) || 0
     const cutoffNum = parseInt(cutoffDay) || 1
+    const parsedDue = parseInt(dueDay)
+    const dueNum = parsedDue >= 1 && parsedDue <= 31 ? parsedDue : null
     const debtNum = openingDebt ? parseFloat(openingDebt) : 0
     const finalCompId = cardCompanyId === 'common' ? null : cardCompanyId
 
@@ -348,7 +353,7 @@ export default function CreditCardsPage() {
         }
 
         const formattedColor = formatAccountColor(cardColor, false, oldCard?.sort_order)
-        const payload = { name: cardName, card_limit: limitNum, cutoff_day: cutoffNum, card_color: formattedColor, company_id: finalCompId }
+        const payload = { name: cardName, card_limit: limitNum, cutoff_day: cutoffNum, due_day: dueNum, card_color: formattedColor, company_id: finalCompId }
 
         const { error } = await supabase.from('credit_cards').update(payload).eq('id', editingCardId)
         if (error) throw error
@@ -365,7 +370,7 @@ export default function CreditCardsPage() {
 
       } else {
         const formattedColor = formatAccountColor(cardColor, false, cards.length)
-        const payload = { name: cardName, card_limit: limitNum, cutoff_day: cutoffNum, current_debt: 0, card_color: formattedColor, company_id: finalCompId }
+        const payload = { name: cardName, card_limit: limitNum, cutoff_day: cutoffNum, due_day: dueNum, current_debt: 0, card_color: formattedColor, company_id: finalCompId }
         const { data, error } = await supabase.from('credit_cards').insert([payload]).select().single()
         if (error) throw error
         
@@ -723,7 +728,7 @@ export default function CreditCardsPage() {
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] text-slate-300 font-mono">Ekstre: {card.cutoff_day}</span>
+                  <span className="text-[10px] text-slate-300 font-mono">Ekstre: {card.cutoff_day}{card.due_day ? ` · Son Ödeme: ${card.due_day}` : ''}</span>
                   <div className="flex items-center gap-0.5 bg-black/40 p-1 rounded backdrop-blur-sm opacity-0 group-hover:opacity-100 transition-opacity">
                     <button
                       type="button"
@@ -1056,9 +1061,14 @@ export default function CreditCardsPage() {
                   <input type="number" step="0.01" required value={cardLimit} onChange={(e) => setCardLimit(e.target.value)} className="w-full bg-[#070b14] border border-slate-800 rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-indigo-500 transition-colors" />
                 </div>
                 <div>
-                  <label className="block text-slate-400 mb-1 font-medium">Ekstre Günü (1-31)</label>
+                  <label className="block text-slate-400 mb-1 font-medium">Ekstre (Kesim) Günü (1-31)</label>
                   <input type="number" min="1" max="31" required value={cutoffDay} onChange={(e) => setCutoffDay(e.target.value)} className="w-full bg-[#070b14] border border-slate-800 rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-indigo-500 transition-colors" />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-400 mb-1 font-medium">Son Ödeme Günü (1-31)</label>
+                <input type="number" min="1" max="31" placeholder="Boşsa kesimden 10 gün sonra varsayılır" value={dueDay} onChange={(e) => setDueDay(e.target.value)} className="w-full bg-[#070b14] border border-slate-800 rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-indigo-500 transition-colors" />
               </div>
               
               <div>
