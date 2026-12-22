@@ -5902,14 +5902,12 @@ export default function StocksPage() {
                 <BrandField key={editingStockId ?? 'new'} value={brand} onChange={setBrand} brands={brandOptions} />
               </div>
 
-              <div>
+              <div className="col-span-2">
                 <label className="block text-slate-400 mb-1">Birim</label>
                 <select value={unit} onChange={(e) => setUnit(e.target.value)} className="w-full bg-[#070b14] border border-slate-700 rounded px-2.5 py-2 text-white focus:outline-none focus:border-indigo-500 transition-colors">
                   <option>Adet</option><option>Kg</option><option>Metre</option><option>Lt</option><option>Paket</option><option>Kutu</option>
                 </select>
               </div>
-
-              <RetailPriceField value={retailPrice} onChange={setRetailPrice} usdRate={rates.USD || 34.25} />
 
               <div className="col-span-2 mt-2 pt-3 border-t border-slate-800">
                 <label className="block text-slate-400 font-bold mb-2">Açılış Stoğu & Maliyet Tanımlaması</label>
@@ -5937,6 +5935,17 @@ export default function StocksPage() {
                     </div>
                   </div>
 
+                  {unitPrice && parseFloat(vatRate) >= 0 && (
+                    <div className="flex justify-between items-center bg-indigo-900/20 border border-indigo-500/30 rounded px-3 py-2">
+                      <span className="text-indigo-200">KDV Dahil Maliyet:</span>
+                      <span className="text-indigo-400 font-bold font-mono text-sm">
+                        {formatMoney((parseFloat(unitPrice) || 0) * (1 + (parseFloat(vatRate) || 0) / 100), currency).formatted}
+                      </span>
+                    </div>
+                  )}
+
+                  <RetailPriceField value={retailPrice} onChange={setRetailPrice} usdRate={rates.USD || 34.25} />
+
                   <div>
                     <label className="block text-slate-400 mb-1">Kritik Seviye ({unit || 'Adet'})</label>
                     <input
@@ -5950,15 +5959,6 @@ export default function StocksPage() {
                     />
                     <p className="text-[10px] text-slate-500 mt-1">Miktar bu değere veya altına inince üst bardaki bildirimlerde uyarı çıkar.</p>
                   </div>
-
-                  {unitPrice && parseFloat(vatRate) >= 0 && (
-                    <div className="flex justify-between items-center bg-indigo-900/20 border border-indigo-500/30 rounded px-3 py-2 mt-1">
-                      <span className="text-indigo-200">KDV Dahil Satış / Maliyet Fiyatı:</span>
-                      <span className="text-indigo-400 font-bold font-mono text-sm">
-                        {formatMoney((parseFloat(unitPrice) || 0) * (1 + (parseFloat(vatRate) || 0) / 100), currency).formatted}
-                      </span>
-                    </div>
-                  )}
                 </div>
               </div>
 

@@ -18,7 +18,7 @@ export default function RetailPriceField({ value, onChange, usdRate, className =
   return (
     <div className={className}>
       <label className="block text-slate-400 mb-1" title="USD karşılığı güncel kurdan hesaplanır">
-        Mağaza Fiyatı <span className="text-slate-500 font-normal">(KDV dahil · 1$ = {formatMoney(usdRate, 'TRY').formatted})</span>
+        Mağaza Satış Fiyatı <span className="text-slate-500 font-normal">(KDV dahil · 1$ = {formatMoney(usdRate, 'TRY').formatted})</span>
       </label>
       <div className="flex gap-2">
         <div className="flex-1 relative">
