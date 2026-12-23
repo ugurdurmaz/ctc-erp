@@ -10,6 +10,7 @@ import { barcodeContains, matchesBarcodeExactly, normalizeBarcode } from '@/lib/
 import { logActivity } from '@/lib/audit'
 import { useAuth } from '@/lib/auth-context'
 import { externalExpenseCells } from './externalExpenseCells'
+import { formatHintAmount, retailPriceHint, retailPriceHintText } from '@/lib/retail-price-hint'
 import toast, { Toaster } from 'react-hot-toast'
 
 const CATEGORIES = [
@@ -58,7 +59,7 @@ type BankTransfer = {
 type BankAccount = { id: string; bank_name: string; account_name: string; currency: string; company_id?: string | null }
 type CashRegister = { id: string; name: string; currency: string; company_id?: string | null }
 type Warehouse = { id: string; name: string; company_id?: string | null }
-type RawStock = { id: string; name: string; sku: string; barcode?: string | null; quantity: number; unit_price: number; vat_rate: number; currency: string; warehouse_id: string }
+type RawStock = { id: string; name: string; sku: string; barcode?: string | null; quantity: number; unit_price: number; retail_price?: number | null; vat_rate: number; currency: string; warehouse_id: string }
 type CardDetail = { id: string; name: string; current_debt: number; card_limit: number; company_id: string | null }
 
 type DeliveredTicketSummary = {
@@ -452,7 +453,7 @@ export default function RetailPOSPage() {
       const { data: wData } = await supabase.from('warehouses').select('*').order('name')
       if (wData) setWarehouses(wData)
 
-      const { data: sData } = await fetchAllRows((from, to) => supabase.from('stocks').select('id, name, sku, barcode, quantity, unit_price, vat_rate, currency, warehouse_id').order('id').range(from, to))
+      const { data: sData } = await fetchAllRows((from, to) => supabase.from('stocks').select('id, name, sku, barcode, quantity, unit_price, retail_price, vat_rate, currency, warehouse_id').order('id').range(from, to))
       if (sData) setStocks(sData)
 
       const { data: cdData } = await supabase.from('credit_cards').select('*').order('name')
@@ -2379,6 +2380,18 @@ export default function RetailPOSPage() {
                 : null;
               const stockSku = matchedStock?.sku?.trim();
 
+              // Stoktan seçilen ürünün satış fiyatı yalnızca bilgi amaçlıdır; tutara, kayda veya hesaplara girmez.
+              const collected = parseValue(row.cash) + parseValue(row.card);
+              const priceHint = !isExpenseCat && row.stockId
+                ? retailPriceHint(stocksById.get(row.stockId)?.retail_price, parseValue(row.quantity), collected)
+                : null;
+              // Eski günler bugünkü fiyatla, servis satırları da işçilik eklendiği için liste fiyatıyla kıyaslanmaz.
+              const isPriceOff = !!priceHint?.isOff && category.id !== 'servis' && currentDate === new Date().toISOString().split('T')[0];
+              const pricePlaceholder = priceHint && !row.cash && !row.card ? formatHintAmount(priceHint.expected) : null;
+              const priceTitle = priceHint
+                ? `${retailPriceHintText(priceHint)}${isPriceOff ? ' (girilen tutar bu fiyattan %20\'den fazla farklı)' : ''}`
+                : undefined;
+
               let displayName = trimmedDesc || '';
               let displaySku = stockSku || null;
 
@@ -2407,6 +2420,11 @@ export default function RetailPOSPage() {
                           </span>
                         )}
                       </div>
+                      {priceHint && (
+                        <div className={`font-mono text-[11px] ${isPriceOff ? 'text-orange-400' : 'text-emerald-300'}`}>
+                          {retailPriceHintText(priceHint)}
+                        </div>
+                      )}
                       {isTooltipDownward ? (
                         <div className="absolute -top-1 left-4 w-2 h-2 bg-slate-800 border-l border-t border-slate-600/80 rotate-45" />
                       ) : (
@@ -2526,9 +2544,18 @@ export default function RetailPOSPage() {
                                              Stk: 0
                                           </span>
                                        )}
-                                       <span className="text-[10px] text-indigo-300 font-mono font-normal">
-                                          {formatMoney(stock.unit_price, stock.currency).formatted}
-                                       </span>
+                                       <div className="flex flex-col items-end font-mono font-normal">
+                                          {Number(stock.retail_price) > 0 ? (
+                                             <span className="text-[10px] text-emerald-300">Satış: {formatHintAmount(Number(stock.retail_price))} ₺</span>
+                                          ) : (
+                                             <span className="text-[10px] text-slate-500">Fiyat yok</span>
+                                          )}
+                                          {isCostVisible && (
+                                             <span className="text-[9px] text-rose-300/70" title="KDV hariç birim maliyet">
+                                                Maliyet: {formatMoney(stock.unit_price, stock.currency).formatted}
+                                             </span>
+                                          )}
+                                       </div>
                                     </div>
                                  </div>
                                  );
@@ -2566,20 +2593,22 @@ export default function RetailPOSPage() {
                 <input 
                   type="text" 
                   inputMode="decimal" 
-                  placeholder={isFirst ? "0,00" : ""} 
+                  placeholder={pricePlaceholder ?? (isFirst ? "0,00" : "")} 
+                  title={priceTitle}
                   value={row.cash} 
                   onChange={(e) => handleInputChange(row.id, 'cash', e.target.value)} 
                   onBlur={(e) => handleInputBlur(row.id, 'cash', e.target.value)} 
-                  className={`w-[55px] shrink-0 bg-transparent pr-1 pl-0.5 py-1 text-emerald-400 text-right focus:outline-none focus:bg-indigo-900/20 border-r border-slate-700 font-mono font-normal placeholder:text-emerald-900/40 transition-colors ${isExpenseCat ? 'text-amber-400 focus:bg-amber-900/20 placeholder:text-amber-900/40' : ''}`} 
+                  className={`w-[55px] shrink-0 bg-transparent pr-1 pl-0.5 py-1 ${isPriceOff ? 'text-orange-400 focus:text-emerald-400' : 'text-emerald-400'} text-right focus:outline-none focus:bg-indigo-900/20 border-r border-slate-700 font-mono font-normal ${pricePlaceholder ? 'placeholder:text-slate-500' : 'placeholder:text-emerald-900/40'} transition-colors ${isExpenseCat ? 'text-amber-400 focus:bg-amber-900/20 placeholder:text-amber-900/40' : ''}`} 
                 />
                 <input 
                   type="text" 
                   inputMode="decimal" 
-                  placeholder={isFirst ? "0,00" : ""} 
+                  placeholder={pricePlaceholder ?? (isFirst ? "0,00" : "")} 
+                  title={priceTitle}
                   value={row.card} 
                   onChange={(e) => handleInputChange(row.id, 'card', e.target.value)} 
                   onBlur={(e) => handleInputBlur(row.id, 'card', e.target.value)} 
-                  className={`w-[55px] shrink-0 bg-transparent pr-1 pl-0.5 py-1 text-purple-400 text-right focus:outline-none focus:bg-indigo-900/20 font-mono font-normal placeholder:text-purple-900/40 transition-colors ${(isCostVisible && !isExpenseCat) ? 'border-r border-slate-700' : ''} ${isExpenseCat ? 'focus:bg-amber-900/20' : ''}`} 
+                  className={`w-[55px] shrink-0 bg-transparent pr-1 pl-0.5 py-1 ${isPriceOff ? 'text-orange-400 focus:text-purple-400' : 'text-purple-400'} text-right focus:outline-none focus:bg-indigo-900/20 font-mono font-normal ${pricePlaceholder ? 'placeholder:text-slate-500' : 'placeholder:text-purple-900/40'} transition-colors ${(isCostVisible && !isExpenseCat) ? 'border-r border-slate-700' : ''} ${isExpenseCat ? 'focus:bg-amber-900/20' : ''}`} 
                 />
                 {(isCostVisible && !isExpenseCat) && (
                   <input 

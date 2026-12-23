@@ -55,6 +55,7 @@ Hoş geldiniz! Bu kılavuz, Bilgisayar Hastanesi'ndeki günlük satışları, te
      * **Servis:** Günlük hızlı servis işçilikleri.
 4. **Satır Doldurma (Açıklama, Adet, Tahsilat):**
    * Boş satırdaki *"Açıklama veya Ürün Seç..."* alanına tıkla. İstersen klavyeyle doğrudan yaz (örn: "Kingston 32GB USB"), istersen açılan listeden depodaki stok kartını seç (stok kartından seçtiğin ürün dükkan deposundan otomatik düşer).
+   * Stoktan ürün seçince satış fiyatı nakit ve kart kutularında soluk gri görünür. Bu yalnızca bilgidir; tahsil ettiğin tutarı kendin yazarsın. Tutar turuncu olursa liste fiyatından %20'den fazla farklıdır, kontrol et (indirim yaptıysan sorun değil, kaydedilir).
    * **Adet:** Satılan miktarı yaz (örn: 1).
    * **Nakit / K.Kartı Ayrımı:** Müşteri elden nakit ödediyse tutarı **NAKİT** sütununa (örn: 250), dükkanın POS cihazından kart çektirdiysen **K.KARTI** sütununa (örn: 400) yaz!
    * *Not:* Müşteri parçalı ödeme yaptıysa aynı satırda her iki sütuna bölerek yazabilirsin.
