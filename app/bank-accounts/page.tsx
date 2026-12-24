@@ -916,6 +916,13 @@ export default function BankAccountsPage() {
       } else if (transferId.startsWith('LOAN-')) {
         toast.error('Bu işlem Banka Kredileri modülünden otomatik yansımıştır. Lütfen taksit planı üzerinden ödemeyi iptal ediniz.');
         return;
+      } else if (transferId.startsWith('SUB-')) {
+        const { data: srcTx } = await supabase.from('credit_subscriptions').select('id').eq('id', transferId.replace('SUB-', '')).maybeSingle()
+        if (srcTx) {
+          toast.error('Bu işlem Abonelik modülünden otomatik yansımıştır. Lütfen tahsilatı Abonelik ekranından yönetin.');
+          return;
+        }
+        isOrphan = true;
       } else if (transferId.startsWith('SRV-')) {
         toast.error('Bu işlem Teknik Servis fişinden yansımıştır. Lütfen fişin tahsilat yöntemini Teknik Servis ekranından değiştirin.');
         return;

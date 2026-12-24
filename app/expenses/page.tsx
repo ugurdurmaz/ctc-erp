@@ -1514,7 +1514,8 @@ export default function ExpensesPage() {
     
     let amountInTry = quickPayCurrency === 'TRY' ? amt : amt * rate
     let finalDeducted = amountInTry
-    if (selectedSourceCurrency === 'USD') finalDeducted = rates.USD > 0 ? (amountInTry / rates.USD) : amountInTry
+    if (selectedSourceCurrency === quickPayCurrency) finalDeducted = amt
+    else if (selectedSourceCurrency === 'USD') finalDeducted = rates.USD > 0 ? (amountInTry / rates.USD) : amountInTry
     else if (selectedSourceCurrency === 'EUR') finalDeducted = rates.EUR > 0 ? (amountInTry / rates.EUR) : amountInTry
     
     return {

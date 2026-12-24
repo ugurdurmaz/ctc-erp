@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react'
 import { formatMoney } from '@/lib/utils'
+import { isBulgariaSubscription, subscriptionRate } from '@/lib/subscription-money'
 import toast from 'react-hot-toast'
 import {
   X, Printer, FileDown, Calendar, Landmark, Wallet, CreditCard,
@@ -214,12 +215,12 @@ export default function ComprehensiveAnalysisReportModal({
       const periodSubs = subscriptions.filter(s => {
         const d = (s.start_date || '').substring(0, 10)
         return isMatch(s.company_id) && d >= startDate && d <= endDate
-      }).map(s => ({
-        ...s,
-        revTry: getTry(s.sale_price, s.currency),
-        costTry: getTry(s.cost_price, s.currency),
-        netTry: getTry(s.sale_price, s.currency) - getTry(s.cost_price, s.currency)
-      })).sort((a, b) => (a.start_date || '').localeCompare(b.start_date || ''))
+      }).map(s => {
+        const rate = subscriptionRate(s, rates)
+        const revTry = Number(s.sale_price || 0) * rate
+        const costTry = Number(s.cost_price || 0) * rate
+        return { ...s, revTry, costTry, netTry: revTry - costTry }
+      }).sort((a, b) => (a.start_date || '').localeCompare(b.start_date || ''))
 
       // 3. Stok Çıkışları
       const periodStockOuts = stockTxs.filter(t => {
@@ -2277,7 +2278,7 @@ ${printEl.innerHTML}
                               <td>{formatDateTR(s.start_date)}</td>
                               <td><strong>{s.username || '-'}</strong></td>
                               <td>{s.full_name || '-'}</td>
-                              <td>{s.reference_note || '-'}</td>
+                              <td>{isBulgariaSubscription(s) ? `Bulgaristan (${formatMoney(s.sale_price, 'EUR').formatted})${s.reference_note ? ` · ${s.reference_note}` : ''}` : (s.reference_note || '-')}</td>
                               <td className="center">{s.is_paid ? 'Ödendi' : 'Bekliyor'}</td>
                               <td className="num">{fmt(s.revTry)}</td>
                               <td className="num neg">-{fmt(s.costTry)}</td>

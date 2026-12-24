@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase'
 import { logActivity } from '@/lib/audit'
 import { formatMoney, formatPhoneNumber } from '@/lib/utils'
 import { recalculateAbsoluteSupplierBalance as recalculateSupplierLedger } from '@/lib/stock-ledger'
+import { isBulgariaSubscription, reconvertCost, refundLot, subscriptionRate } from '@/lib/subscription-money'
 import toast, { Toaster } from 'react-hot-toast'
 import { Key, Plus, Trash2, X, Edit3, Search, Building, Globe, CheckCircle2, AlertCircle, RefreshCw, Wallet, Download, Landmark, Check, ChevronDown, ChevronUp, Clock, CreditCard, Inbox, AlertTriangle, Home, ArrowUpDown, ArrowDownNarrowWide, ArrowUpNarrowWide, Calendar } from 'lucide-react'
 
@@ -18,7 +19,7 @@ type Subscription = {
   id: string; company_id: string | null; wallet_id: string | null;
   username: string; full_name: string; phone: string; reference_note: string;
   start_date: string; end_date: string;
-  cost_price: number; sale_price: number; currency: 'TRY' | 'USD' | 'EUR';
+  cost_price: number; sale_price: number; currency: 'TRY' | 'USD' | 'EUR'; exchange_rate?: number | null;
   is_active: boolean; is_paid: boolean; payment_source_type: string | null; payment_source_id: string | null;
   paid_date?: string | null;
   company?: { name: string; is_personal: boolean }; wallet?: { name: string };
@@ -42,9 +43,12 @@ export default function SubscriptionsPage() {
   
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedCompanyFilter, setSelectedCompanyFilter] = useState('all')
+  const [regionFilter, setRegionFilter] = useState<'all' | 'bulgaria'>('all')
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc')
 
   const [rates, setRates] = useState<{ USD: number; EUR: number }>({ USD: 34.25, EUR: 37.80 })
+  // Yedek sabit kur satışa kalıcı yazılmasın diye canlı kurun gelip gelmediği izlenir.
+  const [ratesLoaded, setRatesLoaded] = useState(false)
 
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -54,6 +58,7 @@ export default function SubscriptionsPage() {
   const [startDate, setStartDate] = useState(getLocalTodayISO())
   const [salePrice, setSalePrice] = useState('')
   const [currency, setCurrency] = useState<'TRY' | 'USD' | 'EUR'>('TRY')
+  const [saleRate, setSaleRate] = useState('')
 
   const [isWalletModalOpen, setIsWalletModalOpen] = useState(false)
   const [editingWalletId, setEditingWalletId] = useState<string | null>(null)
@@ -88,7 +93,7 @@ export default function SubscriptionsPage() {
     else setLoadExRate('1')
   }, [loadCurrency, rates])
 
-  async function fetchExchangeRates() { try { const res = await fetch('https://open.er-api.com/v6/latest/USD'); const data = await res.json(); if (data && data.rates) setRates({ USD: Number(data.rates.TRY.toFixed(4)), EUR: Number((data.rates.TRY / data.rates.EUR).toFixed(4)) }) } catch (err) {} }
+  async function fetchExchangeRates() { try { const res = await fetch('https://open.er-api.com/v6/latest/USD'); const data = await res.json(); if (data && data.rates) { setRates({ USD: Number(data.rates.TRY.toFixed(4)), EUR: Number((data.rates.TRY / data.rates.EUR).toFixed(4)) }); setRatesLoaded(true) } } catch (err) {} }
   async function fetchCompanies() { const { data } = await supabase.from('companies').select('*').order('name'); setCompanies(data || []) }
   async function fetchSuppliers() { const { data } = await supabase.from('suppliers').select('id, company_name, balance, currency').order('company_name'); setSuppliers(data || []) }
   async function fetchWallets() { 
@@ -459,12 +464,23 @@ export default function SubscriptionsPage() {
     })
   }
 
-  function openAddModal() { setEditingId(null); setCompanyId('common'); setSubWalletId(''); setUsername(''); setFullName(''); setPhone(''); setReferenceNote(''); setStartDate(getLocalTodayISO()); setSalePrice(''); setCurrency('TRY'); setIsModalOpen(true) }
-  function openEditModal(sub: Subscription) { setEditingId(sub.id); setCompanyId(sub.company_id || 'common'); setSubWalletId(sub.wallet_id || ''); setUsername(sub.username); setFullName(sub.full_name); setPhone(formatPhoneNumber(sub.phone || '')); setReferenceNote(sub.reference_note || ''); setStartDate(sub.start_date); setSalePrice(sub.sale_price.toString()); setCurrency(sub.currency); setIsModalOpen(true) }
+  function liveRateText(cur: 'TRY' | 'USD' | 'EUR') { return cur !== 'TRY' && ratesLoaded ? rates[cur].toString() : '' }
+  function changeSaleCurrency(cur: 'TRY' | 'USD' | 'EUR') { setCurrency(cur); setSaleRate(liveRateText(cur)) }
+  // Kredi hangi merkezin cüzdanından düşüyorsa satışın kârı da varsayılan olarak o merkeze yazılır.
+  function changeSubWallet(walletId: string) {
+    setSubWalletId(walletId)
+    const walletCompanyId = wallets.find(w => w.id === walletId)?.company_id
+    if (companyId === 'common' && walletCompanyId) setCompanyId(walletCompanyId)
+  }
+
+  function openAddModal() { setEditingId(null); setCompanyId('common'); setSubWalletId(''); setUsername(''); setFullName(''); setPhone(''); setReferenceNote(''); setStartDate(getLocalTodayISO()); setSalePrice(''); changeSaleCurrency(regionFilter === 'bulgaria' ? 'EUR' : 'TRY'); setIsModalOpen(true) }
+  function openEditModal(sub: Subscription) { setEditingId(sub.id); setCompanyId(sub.company_id || 'common'); setSubWalletId(sub.wallet_id || ''); setUsername(sub.username); setFullName(sub.full_name); setPhone(formatPhoneNumber(sub.phone || '')); setReferenceNote(sub.reference_note || ''); setStartDate(sub.start_date); setSalePrice(sub.sale_price.toString()); setCurrency(sub.currency); setSaleRate(sub.exchange_rate ? sub.exchange_rate.toString() : liveRateText(sub.currency)); setIsModalOpen(true) }
 
   async function handleSaveSub(e: React.FormEvent) {
     e.preventDefault()
     if (!username || !fullName) return
+    const saleRateNum = currency === 'TRY' ? 1 : parseFloat(saleRate)
+    if (!(saleRateNum > 0)) { toast.error('Dövizli satış için kur girin.'); return }
     const finalCompId = companyId === 'common' ? null : companyId
     const endDate = addOneYear(startDate)
     
@@ -497,8 +513,8 @@ export default function SubscriptionsPage() {
         if (baseCurrency === 'USD') costInTry = baseCost * rates.USD
         if (baseCurrency === 'EUR') costInTry = baseCost * rates.EUR
         if (currency === 'TRY') finalCost = costInTry
-        else if (currency === 'USD') finalCost = costInTry / rates.USD
-        else if (currency === 'EUR') finalCost = costInTry / rates.EUR
+        else if (currency === 'USD') finalCost = costInTry / saleRateNum
+        else if (currency === 'EUR') finalCost = costInTry / saleRateNum
       }
 
       if (newFifoLots.length > 0) {
@@ -513,18 +529,24 @@ export default function SubscriptionsPage() {
     }
 
     const formattedPhone = formatPhoneNumber(phone).trim()
-    const payload: any = { company_id: finalCompId, username, full_name: fullName, phone: formattedPhone, reference_note: referenceNote, start_date: startDate, end_date: endDate, sale_price: parseFloat(salePrice) || 0, currency, is_active: true }
+    const payload: any = { company_id: finalCompId, username, full_name: fullName, phone: formattedPhone, reference_note: referenceNote, start_date: startDate, end_date: endDate, sale_price: parseFloat(salePrice) || 0, currency, exchange_rate: currency === 'TRY' ? null : saleRateNum, is_active: true }
     if (!editingId) { payload.wallet_id = subWalletId || null; payload.cost_price = finalCost; payload.is_paid = false }
 
     try {
       if (editingId) {
         const oldSub = subscriptions.find(s => s.id === editingId)
-        await supabase.from('credit_subscriptions').update(payload).eq('id', editingId)
+        if (oldSub) {
+          const oldRate = subscriptionRate(oldSub, rates)
+          if (oldSub.currency !== currency || oldRate !== saleRateNum) payload.cost_price = reconvertCost(oldSub.cost_price, oldRate, saleRateNum)
+        }
+        const { error } = await supabase.from('credit_subscriptions').update(payload).eq('id', editingId)
+        if (error) throw error
         
         await logActivity('subscription', 'UPDATE', `Abonelik güncellendi: ${username}`, editingId, payload.sale_price, currency, oldSub, payload, finalCompId)
         toast.success('Abonelik kaydı başarıyla güncellendi.')
       } else {
-        const { data } = await supabase.from('credit_subscriptions').insert([payload]).select().single()
+        const { data, error } = await supabase.from('credit_subscriptions').insert([payload]).select().single()
+        if (error) throw error
         if (walletToDeduct) {
             await supabase.from('credit_wallets').update({ balance: walletToDeduct.balance - 1, fifo_lots: newFifoLots, unit_cost: newUnitCost }).eq('id', walletToDeduct.id)
             await recalculateAbsoluteWalletBalance(walletToDeduct.id)
@@ -582,18 +604,10 @@ export default function SubscriptionsPage() {
     if (sub.wallet_id) {
       const wallet = wallets.find(w => w.id === sub.wallet_id)
       if (wallet) {
-        const refundedLot = { qty: 1, price: sub.cost_price, currency: sub.currency, exRate: 1 }
+        const refundedLot = refundLot(sub.cost_price, subscriptionRate(sub, rates), wallet.currency, rates)
         const newFifoLots = [refundedLot, ...(wallet.fifo_lots || [])]
         
-        let newUnitCost = refundedLot.price
-        if (refundedLot.currency !== wallet.currency) {
-           let pTry = refundedLot.price
-           if (wallet.currency === 'TRY') newUnitCost = pTry
-           else if (wallet.currency === 'USD') newUnitCost = pTry / rates.USD
-           else if (wallet.currency === 'EUR') newUnitCost = pTry / rates.EUR
-        }
-
-        await supabase.from('credit_wallets').update({ balance: wallet.balance + 1, fifo_lots: newFifoLots, unit_cost: newUnitCost }).eq('id', sub.wallet_id)
+        await supabase.from('credit_wallets').update({ balance: wallet.balance + 1, fifo_lots: newFifoLots, unit_cost: refundedLot.price }).eq('id', sub.wallet_id)
         await recalculateAbsoluteWalletBalance(sub.wallet_id)
       }
     }
@@ -615,6 +629,7 @@ export default function SubscriptionsPage() {
 
   async function executeRenew(oldSub: Subscription) {
     setConfirmDialog(prev => ({ ...prev, isOpen: false }))
+    if (oldSub.currency !== 'TRY' && !ratesLoaded) { toast.error('Güncel kur alınamadı. Sayfayı yenileyip tekrar deneyin.'); return }
     
     let finalCost = 0
     let walletToDeduct = null
@@ -665,11 +680,13 @@ export default function SubscriptionsPage() {
       username: oldSub.username, full_name: oldSub.full_name, phone: oldSub.phone, reference_note: oldSub.reference_note,
       start_date: newStartDate, end_date: newEndDate,
       cost_price: finalCost, sale_price: oldSub.sale_price, currency: oldSub.currency,
+      exchange_rate: oldSub.currency === 'TRY' ? null : rates[oldSub.currency],
       is_active: true, is_paid: false
     }
 
     try {
-      const { data } = await supabase.from('credit_subscriptions').insert([payload]).select().single()
+      const { data, error } = await supabase.from('credit_subscriptions').insert([payload]).select().single()
+      if (error) throw error
       if (walletToDeduct) {
           await supabase.from('credit_wallets').update({ balance: walletToDeduct.balance - 1, fifo_lots: newFifoLots, unit_cost: newUnitCost }).eq('id', walletToDeduct.id)
           await recalculateAbsoluteWalletBalance(walletToDeduct.id)
@@ -700,7 +717,8 @@ export default function SubscriptionsPage() {
       setPaymentSource(`${existingSub.payment_source_type}|${existingSub.payment_source_id}`)
       setPaymentDate(existingSub.paid_date || existingSub.start_date || getLocalTodayISO())
     } else {
-      setPaymentSource('')
+      const euroCash = existingSub?.currency === 'EUR' ? cashes.find(c => c.currency === 'EUR') : undefined
+      setPaymentSource(euroCash ? `cash|${euroCash.id}` : '')
       setPaymentDate(getLocalTodayISO())
     }
     setIsPaymentModalOpen(true)
@@ -795,7 +813,8 @@ export default function SubscriptionsPage() {
         (s.reference_note && s.reference_note.toLocaleLowerCase('tr-TR').includes(q)) ||
         paymentPlace.toLocaleLowerCase('tr-TR').includes(q) ||
         paidDateFormatted.includes(q)
-      return matchCompany && matchSearch
+      const matchRegion = regionFilter === 'all' || isBulgariaSubscription(s)
+      return matchCompany && matchSearch && matchRegion
     })
     .sort((a, b) => {
       const dateA = a.start_date || a.created_at || ''
@@ -825,11 +844,20 @@ export default function SubscriptionsPage() {
   const pendingPaymentSubs = filteredSubs.filter(s => !s.is_paid)
 
   let totalCostTry = 0; let totalSaleTry = 0; let pendingCollectionTry = 0;
+  let totalCostEur = 0; let totalSaleEur = 0; let pendingCollectionEur = 0;
   filteredSubs.forEach(s => {
-    let rate = 1; if (s.currency === 'USD') rate = rates.USD; else if (s.currency === 'EUR') rate = rates.EUR;
+    const rate = subscriptionRate(s, rates)
     totalCostTry += s.cost_price * rate; totalSaleTry += s.sale_price * rate;
     if (!s.is_paid) pendingCollectionTry += s.sale_price * rate;
+    if (isBulgariaSubscription(s)) {
+      totalCostEur += Number(s.cost_price); totalSaleEur += Number(s.sale_price);
+      if (!s.is_paid) pendingCollectionEur += Number(s.sale_price);
+    }
   })
+  // Bulgaristan görünümünde toplamlar €, altında satış günü kuruyla ₺ karşılığı.
+  const renderTotal = (tryValue: number, eurValue: number) => regionFilter === 'bulgaria'
+    ? <>{formatMoney(eurValue, 'EUR').formatted}<span className="block text-[9px] font-normal text-slate-500 text-right">≈ {formatMoney(tryValue, 'TRY').formatted}</span></>
+    : formatMoney(tryValue, 'TRY').formatted
 
   return (
     <div className="flex flex-col h-[calc(100vh-32px)] relative">
@@ -891,13 +919,13 @@ export default function SubscriptionsPage() {
       <div style={{ animation: 'fadeInUp 0.4s both 0.1s' }} className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-[#0d1322] border border-slate-800/80 p-4 rounded-xl shadow-md shrink-0 mb-4 transition-colors">
         <div className="flex items-center gap-3 text-white"><div className="p-2 bg-pink-500/10 text-pink-400 rounded-lg"><Key size={24} /></div><div><h2 className="font-bold text-lg leading-none">Abonelik & Lisans Satışları</h2><p className="text-[10px] text-slate-400 mt-1">Yıllık yenilenen dijital aboneliklerin kâr ve tahsilat takibi</p></div></div>
         <div className="flex items-center gap-6 text-xs font-mono">
-          <div className="flex flex-col items-end"><span className="text-[9px] text-slate-500 font-sans tracking-wide">TOPLAM MALİYET</span><span className="text-rose-400 font-bold mt-0.5">{formatMoney(totalCostTry, 'TRY').formatted}</span></div>
+          <div className="flex flex-col items-end"><span className="text-[9px] text-slate-500 font-sans tracking-wide">TOPLAM MALİYET</span><span className="text-rose-400 font-bold mt-0.5">{renderTotal(totalCostTry, totalCostEur)}</span></div>
           <div className="w-px h-6 bg-slate-800"></div>
-          <div className="flex flex-col items-end"><span className="text-[9px] text-slate-500 font-sans tracking-wide">TOPLAM CİRO</span><span className="text-blue-400 font-bold mt-0.5">{formatMoney(totalSaleTry, 'TRY').formatted}</span></div>
+          <div className="flex flex-col items-end"><span className="text-[9px] text-slate-500 font-sans tracking-wide">TOPLAM CİRO</span><span className="text-blue-400 font-bold mt-0.5">{renderTotal(totalSaleTry, totalSaleEur)}</span></div>
           <div className="w-px h-6 bg-slate-800"></div>
-          <div className="flex flex-col items-end"><span className="text-[9px] text-orange-400/70 font-sans tracking-wide">BEKLEYEN TAHSİLAT</span><span className="text-orange-400 font-bold mt-0.5">{formatMoney(pendingCollectionTry, 'TRY').formatted}</span></div>
+          <div className="flex flex-col items-end"><span className="text-[9px] text-orange-400/70 font-sans tracking-wide">BEKLEYEN TAHSİLAT</span><span className="text-orange-400 font-bold mt-0.5">{renderTotal(pendingCollectionTry, pendingCollectionEur)}</span></div>
           <div className="w-px h-6 bg-slate-800"></div>
-          <div className="flex flex-col items-end"><span className="text-[9px] text-pink-400/70 font-sans tracking-wide">NET KÂR</span><span className="text-pink-400 font-black text-lg mt-0.5">{formatMoney(totalSaleTry - totalCostTry, 'TRY').formatted}</span></div>
+          <div className="flex flex-col items-end"><span className="text-[9px] text-pink-400/70 font-sans tracking-wide">NET KÂR</span><span className="text-pink-400 font-black text-lg mt-0.5">{renderTotal(totalSaleTry - totalCostTry, totalSaleEur - totalCostEur)}</span></div>
         </div>
       </div>
 
@@ -991,6 +1019,15 @@ export default function SubscriptionsPage() {
             <select value={selectedCompanyFilter} onChange={(e) => setSelectedCompanyFilter(e.target.value)} className="bg-[#070b14] border border-slate-700 rounded-lg px-3 py-2 text-[11px] text-slate-300 focus:outline-none focus:border-pink-500/50 transition-colors"><option value="all">Tüm Şirketler</option><option value="common">Ortak İşlemler</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
             <button
               type="button"
+              aria-pressed={regionFilter === 'bulgaria'}
+              onClick={() => setRegionFilter(prev => prev === 'bulgaria' ? 'all' : 'bulgaria')}
+              className={`flex items-center gap-1.5 border rounded-lg px-2.5 py-2 text-[11px] font-medium transition-colors ${regionFilter === 'bulgaria' ? 'bg-blue-500/15 border-blue-500/50 text-blue-300' : 'bg-[#070b14] hover:bg-slate-800/80 border-slate-700 text-slate-300 hover:text-white'}`}
+              title="Yalnız € ile yapılan Bulgaristan satışlarını göster"
+            >
+              🇧🇬 Bulgaristan (€)
+            </button>
+            <button
+              type="button"
               onClick={() => setSortOrder(prev => prev === 'desc' ? 'asc' : 'desc')}
               className="flex items-center gap-1.5 bg-[#070b14] hover:bg-slate-800/80 border border-slate-700 rounded-lg px-2.5 py-2 text-[11px] text-slate-300 hover:text-white transition-colors"
               title={sortOrder === 'desc' ? 'Şu an: Yeniden Eskiye (En Yeni İlk). Tıklayarak Eskiden Yeniye yapabilirsiniz.' : 'Şu an: Eskiden Yeniye (En Eski İlk). Tıklayarak Yeniden Eskiye yapabilirsiniz.'}
@@ -1069,14 +1106,17 @@ export default function SubscriptionsPage() {
                       <div className="text-slate-400">{sub.full_name} {sub.phone && <span className="opacity-60 ml-1">({sub.phone})</span>}</div>
                       {sub.reference_note && <div className="text-[9px] text-slate-500 mt-1 italic">Ref: {sub.reference_note}</div>}
                     </td>
-                    <td className="p-3 align-top text-center"><div className="inline-flex items-center gap-1 text-[10px] text-slate-400 bg-slate-900/50 px-2 py-1 rounded border border-slate-800">{sub.company ? (sub.company.is_personal ? <Home size={10} className="text-slate-500"/> : <Building size={10} className="text-pink-400/70"/>) : <Globe size={10} className="text-emerald-500/50"/>}{sub.company ? sub.company.name : 'Ortak İşlem'}</div></td>
+                    <td className="p-3 align-top text-center"><div className="inline-flex items-center gap-1 text-[10px] text-slate-400 bg-slate-900/50 px-2 py-1 rounded border border-slate-800">{sub.company ? (sub.company.is_personal ? <Home size={10} className="text-slate-500"/> : <Building size={10} className="text-pink-400/70"/>) : <Globe size={10} className="text-emerald-500/50"/>}{sub.company ? sub.company.name : 'Ortak İşlem'}</div>{isBulgariaSubscription(sub) && <div className="text-[9px] text-blue-300 mt-1">🇧🇬 Bulgaristan</div>}</td>
                     <td className="p-3 align-top text-center font-mono"><div className="text-slate-400">{formatDateTR(sub.start_date)}</div><div className="text-slate-500 text-[9px] my-0.5">↓ 1 Yıl ↓</div><div className={`font-bold ${daysRem <= 15 ? 'text-orange-400' : 'text-slate-300'}`}>{formatDateTR(sub.end_date)}</div></td>
                     <td className="p-3 align-top text-center"><div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-bold ${statusColor}`}>{statusIcon} {statusText}</div></td>
                     <td className="p-3 align-top text-right font-mono">
                       {sub.wallet?.name && <div className="text-[9px] text-slate-500 mb-0.5 truncate max-w-[100px] ml-auto">{sub.wallet.name}</div>}
                       <span className="text-rose-300/80">{formatMoney(sub.cost_price, sub.currency).formatted}</span>
                     </td>
-                    <td className="p-3 align-top text-right text-blue-400 font-bold font-mono">{formatMoney(sub.sale_price, sub.currency).formatted}</td>
+                    <td className="p-3 align-top text-right text-blue-400 font-bold font-mono">
+                      {formatMoney(sub.sale_price, sub.currency).formatted}
+                      {sub.currency !== 'TRY' && <div className="text-[9px] font-normal text-slate-500 mt-0.5" title="Satış günü kuruyla ₺ karşılığı">≈ {formatMoney(sub.sale_price * subscriptionRate(sub, rates), 'TRY').formatted}</div>}
+                    </td>
                     
                     <td className="p-3 align-top text-center">
                       {sub.is_paid ? (() => {
@@ -1166,16 +1206,24 @@ export default function SubscriptionsPage() {
               </div>
               <div><label className="block text-slate-400 mb-1">Kullanıcı Adı (Username) *</label><input type="text" required value={username} onChange={(e) => setUsername(e.target.value)} className="w-full bg-[#070b14] border border-slate-700 rounded px-3 py-2 text-white focus:outline-none focus:border-pink-500 transition-colors" /></div>
               <div><label className="block text-slate-400 mb-1">Ad Soyad / Firma Adı *</label><input type="text" required value={fullName} onChange={(e) => setFullName(e.target.value)} className="w-full bg-[#070b14] border border-slate-700 rounded px-3 py-2 text-white focus:outline-none focus:border-pink-500 transition-colors" /></div>
-              <div><label className="block text-slate-400 mb-1">Telefon</label><input type="tel" placeholder="05XX XXX XX XX" maxLength={14} value={phone} onChange={(e) => setPhone(formatPhoneNumber(e.target.value))} className="w-full bg-[#070b14] border border-slate-700 rounded px-3 py-2 text-white font-mono focus:outline-none focus:border-pink-500 transition-colors" /></div>
+              <div><label className="block text-slate-400 mb-1">Telefon</label><input type="tel" placeholder="05XX XXX XX XX" maxLength={20} value={phone} onChange={(e) => setPhone(formatPhoneNumber(e.target.value))} className="w-full bg-[#070b14] border border-slate-700 rounded px-3 py-2 text-white font-mono focus:outline-none focus:border-pink-500 transition-colors" /></div>
               <div><label className="block text-slate-400 mb-1">Başlangıç Tarihi</label><input type="date" required value={startDate} onChange={(e) => setStartDate(e.target.value)} className="w-full bg-[#070b14] border border-slate-700 rounded px-3 py-2 text-white focus:outline-none focus:border-pink-500 transition-colors" /></div>
               <div className="col-span-2"><label className="block text-slate-400 mb-1">Referans / Satın Alınan Paket Notu</label><input type="text" value={referenceNote} onChange={(e) => setReferenceNote(e.target.value)} className="w-full bg-[#070b14] border border-slate-700 rounded px-3 py-2 text-white focus:outline-none focus:border-pink-500 transition-colors" /></div>
               <div className="col-span-2 mt-2 pt-3 border-t border-slate-800">
                 <label className="block text-slate-400 font-bold mb-2 text-xs">Finans & Kredi Yönetimi</label>
                 <div className="flex items-end gap-2">
-                  <div className="flex-1"><label className="block text-slate-400 mb-1">Kullanılacak Cüzdan {editingId?'':'*'}</label><select disabled={!!editingId} value={subWalletId} onChange={(e) => setSubWalletId(e.target.value)} required={!editingId} className="w-full bg-[#070b14] border border-slate-700 rounded px-2 py-2 text-white focus:outline-none disabled:opacity-50 transition-colors"><option value="">{editingId ? 'Değiştirilemez' : 'Seçiniz...'}</option>{wallets.map(w => <option key={w.id} value={w.id} disabled={w.balance <= 0}>{w.name} (Kalan: {w.balance})</option>)}</select></div>
+                  <div className="flex-1"><label className="block text-slate-400 mb-1">Kullanılacak Cüzdan {editingId?'':'*'}</label><select disabled={!!editingId} value={subWalletId} onChange={(e) => changeSubWallet(e.target.value)} required={!editingId} className="w-full bg-[#070b14] border border-slate-700 rounded px-2 py-2 text-white focus:outline-none disabled:opacity-50 transition-colors"><option value="">{editingId ? 'Değiştirilemez' : 'Seçiniz...'}</option>{wallets.map(w => <option key={w.id} value={w.id} disabled={w.balance <= 0}>{w.name} (Kalan: {w.balance})</option>)}</select></div>
                   <div className="flex-1"><label className="block text-slate-400 mb-1">Müşteriye Satış Fiyatı *</label><input type="number" step="0.01" required value={salePrice} onChange={(e) => setSalePrice(e.target.value)} className="w-full bg-[#070b14] border border-slate-700 rounded px-3 py-2 text-blue-300 focus:outline-none focus:border-pink-500 font-mono transition-colors" /></div>
-                  <div className="w-20"><label className="block text-slate-400 mb-1">Döviz</label><select value={currency} onChange={(e) => setCurrency(e.target.value as any)} className="w-full bg-[#070b14] border border-slate-700 rounded px-2 py-2 text-white focus:outline-none focus:border-pink-500 transition-colors"><option value="TRY">₺</option><option value="USD">$</option><option value="EUR">€</option></select></div>
+                  <div className="w-20"><label className="block text-slate-400 mb-1">Döviz</label><select value={currency} onChange={(e) => changeSaleCurrency(e.target.value as 'TRY' | 'USD' | 'EUR')} className="w-full bg-[#070b14] border border-slate-700 rounded px-2 py-2 text-white focus:outline-none focus:border-pink-500 transition-colors"><option value="TRY">₺</option><option value="USD">$</option><option value="EUR">€</option></select></div>
                 </div>
+                {currency !== 'TRY' && (
+                  <div className="flex items-end gap-2 mt-2">
+                    <div className="w-32"><label className="block text-slate-400 mb-1">Satış Günü Kuru (₺) *</label><input type="number" step="0.0001" min="0" required value={saleRate} onChange={(e) => setSaleRate(e.target.value)} className="w-full bg-[#070b14] border border-slate-700 rounded px-3 py-2 text-emerald-300 focus:outline-none focus:border-pink-500 font-mono transition-colors" /></div>
+                    <p className="flex-1 text-[10px] text-slate-500 leading-snug pb-1">
+                      ≈ {formatMoney((parseFloat(salePrice) || 0) * (parseFloat(saleRate) || 0), 'TRY').formatted}. Bu kur kayda sabitlenir, kâr sonradan kurla değişmez.
+                    </p>
+                  </div>
+                )}
               </div>
               <div className="col-span-2 flex justify-end gap-2 mt-4 pt-3 border-t border-slate-800">
                 <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-1.5 rounded text-slate-400 hover:bg-slate-800 transition-colors">İptal</button>

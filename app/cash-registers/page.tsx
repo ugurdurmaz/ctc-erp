@@ -354,6 +354,13 @@ export default function CashRegistersPage() {
         } else {
           isOrphan = true;
         }
+      } else if (transferId.startsWith('SUB-')) {
+        const { data: srcTx } = await supabase.from('credit_subscriptions').select('id').eq('id', transferId.replace('SUB-', '')).maybeSingle()
+        if (srcTx) {
+          toast.error('Bu işlem Abonelik modülünden otomatik yansımıştır. Lütfen tahsilatı Abonelik ekranından yönetin.');
+          return;
+        }
+        isOrphan = true;
       } else if (transferId.startsWith('POS-')) {
         toast.error('Bu işlem Mağaza (POS) modülünden otomatik yansımıştır. Lütfen işlemi ait olduğu modülden iptal edin.');
         return;

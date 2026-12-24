@@ -13,6 +13,7 @@ import { logActivity } from '@/lib/audit'
 import { getExpensePeriodKey } from '@/lib/expense-months'
 import { classifySupplierDebt, isSupplierPaymentPosRow, SUPPLIER_COST_LABEL } from '@/lib/supplier-pnl'
 import { needsCardSettlement } from '@/lib/card-settlement'
+import { isBulgariaSubscription, subscriptionRate } from '@/lib/subscription-money'
 
 function getLocalTodayISO() {
   const now = new Date()
@@ -36,7 +37,7 @@ type Company = { id: string; name: string; is_personal: boolean }
 type CustTx = { id: string; tx_date: string; description: string; customer_id: string; tx_type: string; amount: number; currency?: string; exchange_rate: number; company_id: string | null; invoice_lines?: any[]; created_at: string }
 type SuppTx = { id: string; tx_date: string; description: string; supplier_id: string; tx_type: string; amount: number; currency?: string; exchange_rate: number; company_id: string | null; created_at: string; is_detailed?: boolean | null }
 type StockTx = { id?: string; stock_id?: string | null; tx_date: string; tx_type: string; quantity: number; unit_price: number; currency: string; vat_rate?: number; description?: string; company_id: string | null }
-type SubTx = { id?: string; username?: string; full_name?: string; reference_note?: string; start_date: string; cost_price: number; sale_price: number; currency: string; company_id: string | null }
+type SubTx = { id?: string; username?: string; full_name?: string; reference_note?: string; start_date: string; cost_price: number; sale_price: number; currency: string; exchange_rate?: number | null; company_id: string | null }
 type PosTx = { id: string; date: string; category_id: string; cash: number; card: number; cost: number; stock_id: string | null; company_id: string | null; description?: string | null }
 type TechTicket = { id: string; ticket_no: string; brand_model: string; customer_name: string; status: string; total_cost: number; parts_cost: number; labor_cost: number; payment_method?: string | null; delivered_at: string | null; company_id: string | null; created_at: string }
 
@@ -269,7 +270,7 @@ export default function Home() {
       const { data: stxData } = await fetchAllRows((from, to) => supabase.from('stock_transactions').select('id, stock_id, tx_date, tx_type, quantity, unit_price, currency, vat_rate, description, company_id').order('id').range(from, to))
       setStockTxs(stxData || [])
 
-      const { data: subData } = await supabase.from('credit_subscriptions').select('id, username, full_name, reference_note, start_date, cost_price, sale_price, currency, company_id')
+      const { data: subData } = await supabase.from('credit_subscriptions').select('id, username, full_name, reference_note, start_date, cost_price, sale_price, currency, exchange_rate, company_id')
       setSubscriptions(subData || [])
 
       const { data: posData } = await fetchAllRows((from, to) => supabase.from('pos_transactions').select('id, date, category_id, cash, card, cost, stock_id, company_id, description').order('id').range(from, to))
@@ -956,8 +957,9 @@ export default function Home() {
     subscriptions.filter(s => isMatch(s.company_id)).forEach((sub, idx) => {
       const pt = findPoint(sub.start_date)
       if (pt) {
-        const revVal = getTryEquivalent(sub.sale_price, sub.currency || 'TRY')
-        const costVal = getTryEquivalent(sub.cost_price || 0, sub.currency || 'TRY')
+        const subRate = subscriptionRate(sub, { USD: rates.USD || 34.25, EUR: rates.EUR || 37.80 })
+        const revVal = sub.sale_price * subRate
+        const costVal = (sub.cost_price || 0) * subRate
         pt.revenue += revVal
         pt.cost += costVal
         pt.subRev += revVal
@@ -966,7 +968,7 @@ export default function Home() {
         if (revVal > 0) {
           pt.revenueDetails.push({
             id: `sub_rev_${sub.id || idx}`,
-            category: 'Abonelik (tvghost)',
+            category: isBulgariaSubscription(sub) ? 'Abonelik · Bulgaristan' : 'Abonelik (tvghost)',
             title: subTitle,
             subtitle: sub.start_date ? formatDateTR(sub.start_date) : undefined,
             companyName: getCompLabel(sub.company_id),
@@ -976,7 +978,7 @@ export default function Home() {
         if (costVal > 0) {
           pt.costDetails.push({
             id: `sub_cost_${sub.id || idx}`,
-            category: 'Abonelik Kredi SMM',
+            category: isBulgariaSubscription(sub) ? 'Abonelik Kredi SMM · Bulgaristan' : 'Abonelik Kredi SMM',
             title: `${subTitle} — Kredi Maliyeti`,
             subtitle: sub.start_date ? formatDateTR(sub.start_date) : undefined,
             companyName: getCompLabel(sub.company_id),
@@ -985,7 +987,7 @@ export default function Home() {
         }
         pt.subProfitDetails.push({
           id: `sub_prf_${sub.id || idx}`,
-          category: 'Abonelik Net Kârı',
+          category: isBulgariaSubscription(sub) ? 'Abonelik Net Kârı · Bulgaristan' : 'Abonelik Net Kârı',
           title: subTitle,
           subtitle: `Satış: ${formatMoney(revVal, 'TRY').formatted} • Maliyet: ${formatMoney(costVal, 'TRY').formatted}`,
           companyName: getCompLabel(sub.company_id),

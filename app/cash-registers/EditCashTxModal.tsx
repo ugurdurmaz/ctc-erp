@@ -29,6 +29,7 @@ const SOURCE_TABLES: Record<string, { table: string; module: string }> = {
   'SUPP-': { table: 'supplier_transactions', module: 'Tedarikçiler' },
   'CUST-': { table: 'customer_transactions', module: 'Müşteriler' },
   'EXP-': { table: 'expense_transactions', module: 'Giderler' },
+  'SUB-': { table: 'credit_subscriptions', module: 'Abonelik' },
 }
 
 const LOCKED_PREFIXES: Record<string, string> = {
