@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react'
 import { formatMoney } from '@/lib/utils'
+import { isServiceTicketDebt } from '@/lib/job-profit'
 import { isBulgariaSubscription, subscriptionRate } from '@/lib/subscription-money'
 import toast from 'react-hot-toast'
 import {
@@ -183,7 +184,7 @@ export default function ComprehensiveAnalysisReportModal({
         return isMatch(t.company_id) && d >= startDate && d <= endDate && t.tx_type === 'payment'
       })
 
-      const commSales = periodCustDebts.filter(t => !center.is_personal && !t.description?.toLowerCase().includes('açılış') && !t.description?.toLowerCase().includes('devir')).map(t => {
+      const commSales = periodCustDebts.filter(t => !center.is_personal && !isServiceTicketDebt(t.description) && !t.description?.toLowerCase().includes('açılış') && !t.description?.toLowerCase().includes('devir')).map(t => {
         const revTry = Number(t.amount || 0) * (t.exchange_rate || 1)
         let invoiceCostTry = 0
         if (Array.isArray(t.invoice_lines)) {
@@ -199,7 +200,7 @@ export default function ComprehensiveAnalysisReportModal({
         }
       })
 
-      const nonRevDebts = periodCustDebts.filter(t => center.is_personal || t.description?.toLowerCase().includes('açılış') || t.description?.toLowerCase().includes('devir')).map(t => ({
+      const nonRevDebts = periodCustDebts.filter(t => center.is_personal || isServiceTicketDebt(t.description) || t.description?.toLowerCase().includes('açılış') || t.description?.toLowerCase().includes('devir')).map(t => ({
         ...t,
         customerName: custMap[t.customer_id]?.name || 'Kişi / Cari',
         tryVal: Number(t.amount || 0) * (t.exchange_rate || 1)
@@ -2132,7 +2133,7 @@ ${printEl.innerHTML}
                         <div>
                           <div className="section-header sub" style={{ marginTop: 0 }}>
                             <span>{cr.center.name} — Cari Alacak & Tahsilat Hareketleri</span>
-                            <span className="badge">Tahsilat: +{fmt(cr.custPayments.reduce((a, p) => a + p.payTry, 0))}</span>
+                            <span className="badge">Tahsilat: +{fmt(cr.custPayments.reduce((a, p) => a + p.tryVal, 0))}</span>
                           </div>
                           <table className="compact-table">
                             <thead>
@@ -2149,7 +2150,7 @@ ${printEl.innerHTML}
                                   <td>{formatDateTR(d.tx_date)}</td>
                                   <td><strong>{d.customerName}</strong></td>
                                   <td>{d.description || 'Cari Borçlandırma'}</td>
-                                  <td className="num">+{fmt(d.revTry)}</td>
+                                  <td className="num">+{fmt(d.tryVal)}</td>
                                 </tr>
                               ))}
                               {cr.custPayments.map(p => (
@@ -2157,7 +2158,7 @@ ${printEl.innerHTML}
                                   <td>{formatDateTR(p.tx_date)}</td>
                                   <td><strong>{p.customerName}</strong></td>
                                   <td>{p.description || 'Tahsilat'}</td>
-                                  <td className="num pos">+{fmt(p.payTry)}</td>
+                                  <td className="num pos">+{fmt(p.tryVal)}</td>
                                 </tr>
                               ))}
                             </tbody>

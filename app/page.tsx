@@ -11,6 +11,7 @@ import { LayoutDashboard, CreditCard, Landmark, Wallet, ArrowUpRight, ArrowDownL
 import toast, { Toaster } from 'react-hot-toast'
 import { logActivity } from '@/lib/audit'
 import { getExpensePeriodKey } from '@/lib/expense-months'
+import { isServiceTicketDebt, linkJobCosts, type JobCost, type JobSale } from '@/lib/job-profit'
 import { classifySupplierDebt, isSupplierPaymentPosRow, SUPPLIER_COST_LABEL } from '@/lib/supplier-pnl'
 import { needsCardSettlement } from '@/lib/card-settlement'
 import { isBulgariaSubscription, subscriptionRate } from '@/lib/subscription-money'
@@ -143,7 +144,7 @@ export default function Home() {
   // Kâr / Zarar (P&L) ve Performans Analizi Periyodu
   const [pnlPeriod, setPnlPeriod] = useState<'daily' | 'weekly' | 'monthly'>('daily')
   const [hoveredChartPointKey, setHoveredChartPointKey] = useState<string | null>(null)
-  const [hoveredChartMetric, setHoveredChartMetric] = useState<'revenue' | 'cost' | 'expense' | 'posProfit' | 'subProfit' | 'interest' | null>(null)
+  const [hoveredChartMetric, setHoveredChartMetric] = useState<'revenue' | 'cost' | 'expense' | 'posProfit' | 'subProfit' | 'jobProfit' | 'interest' | null>(null)
 
   // Ana Analiz Sekmesi: 'pnl' (Kâr/Zarar) | 'stock' (Depo & Stok Değer Analizi)
   const [analyticsTab, setAnalyticsTab] = useState<'pnl' | 'stock'>('pnl')
@@ -771,6 +772,8 @@ export default function Home() {
       expenseDetails: PnlBreakdownItem[]
       posProfitDetails: PnlBreakdownItem[]
       subProfitDetails: PnlBreakdownItem[]
+      jobProfit: number
+      jobProfitDetails: PnlBreakdownItem[]
       interestDetails: PnlBreakdownItem[]
       isCurrent: boolean
       isFuture?: boolean
@@ -823,6 +826,8 @@ export default function Home() {
           expenseDetails: [],
           posProfitDetails: [],
           subProfitDetails: [],
+          jobProfit: 0,
+          jobProfitDetails: [],
           interestDetails: [],
           isCurrent: i === 0
         })
@@ -871,6 +876,8 @@ export default function Home() {
           expenseDetails: [],
           posProfitDetails: [],
           subProfitDetails: [],
+          jobProfit: 0,
+          jobProfitDetails: [],
           interestDetails: [],
           isCurrent: i === 0
         })
@@ -916,6 +923,8 @@ export default function Home() {
           expenseDetails: [],
           posProfitDetails: [],
           subProfitDetails: [],
+          jobProfit: 0,
+          jobProfitDetails: [],
           interestDetails: [],
           isCurrent: isToday,
           isFuture
@@ -937,7 +946,8 @@ export default function Home() {
     }
 
     // 1. Cari ve Abonelik Gelirleri (Açılış bakiyesi / devir işlemleri ciro sayılmaz; şahsi merkezde yalnızca o merkez seçiliyse sayılır)
-    customerTxs.filter(t => isMatch(t.company_id) && t.tx_type === 'debt' && (!t.company_id || !companies.find(c => c.id === t.company_id)?.is_personal || isSelectedCompanyPersonal) && !t.description?.toLowerCase().includes('açılış') && !t.description?.toLowerCase().includes('devir')).forEach(tx => {
+    const customerSales = customerTxs.filter(t => isMatch(t.company_id) && t.tx_type === 'debt' && !isServiceTicketDebt(t.description) && (!t.company_id || !companies.find(c => c.id === t.company_id)?.is_personal || isSelectedCompanyPersonal) && !t.description?.toLowerCase().includes('açılış') && !t.description?.toLowerCase().includes('devir'))
+    customerSales.forEach(tx => {
       const dStr = tx.tx_date || tx.created_at
       const pt = findPoint(dStr)
       if (pt) {
@@ -1216,6 +1226,62 @@ export default function Home() {
         pt.revenueDetails.push(itemObj)
         pt.interestDetails.push(itemObj)
       }
+    })
+
+    // 7. İş bazlı kâr dökümü: cari satışlar + teknik servis (yalnız gösterim, toplamları değiştirmez).
+    const jobTickets = techTickets.filter(t => isMatch(t.company_id) && t.status === 'delivered' && t.payment_method !== 'free' && Number(t.total_cost || 0) > 0)
+    const jobCosts = linkJobCosts({
+      sales: customerSales.map((tx): JobSale => ({
+        id: tx.id,
+        date: tx.tx_date || tx.created_at,
+        companyId: tx.company_id,
+        customerId: tx.customer_id,
+        description: tx.description || '',
+        stockTxIds: (tx.invoice_lines || []).map(l => l.stockTxId).filter(Boolean),
+        lineNames: (tx.invoice_lines || []).map(l => l.name).filter(Boolean)
+      })),
+      tickets: jobTickets.map(t => ({ id: t.id, ticketNo: t.ticket_no })),
+      stockCosts: stockTxs.filter(t => t.tx_type === 'out' && t.id).map((t): JobCost => ({
+        id: t.id || '',
+        date: t.tx_date,
+        companyId: t.company_id,
+        description: t.description || '',
+        amount: getTryEquivalent(t.quantity * t.unit_price, t.currency || 'TRY')
+      })),
+      otherCosts: [
+        ...commercialExpensesList.map(e => ({ ...e, tx_date: e.tx_date || e.created_at })),
+        ...supplierTxs.filter(t => classifySupplierDebt(t))
+      ].map((c): JobCost => ({
+        id: c.id,
+        date: c.tx_date,
+        companyId: c.company_id,
+        description: c.description || '',
+        amount: c.amount * (c.exchange_rate || 1)
+      })),
+      customers
+    })
+    const pushJob = (id: string, date: string, category: string, title: string, companyId: string | null, revenue: number) => {
+      const pt = findPoint(date)
+      if (!pt) return
+      const costs = jobCosts.get(id) || []
+      const cost = costs.reduce((sum, c) => sum + c.amount, 0)
+      pt.jobProfit += revenue - cost
+      pt.jobProfitDetails.push({
+        id: `job_${id}`,
+        category,
+        title,
+        subtitle: `Satış: ${formatMoney(revenue, 'TRY').formatted} • ${costs.length > 0 ? `Maliyet: ${formatMoney(cost, 'TRY').formatted}` : 'Bağlı maliyet yok'}`,
+        companyName: getCompLabel(companyId),
+        amount: revenue - cost
+      })
+    }
+    customerSales.forEach(tx => {
+      const lineNames = (tx.invoice_lines || []).map(l => l.name).filter(Boolean).join(', ')
+      const custName = customers.find(c => c.id === tx.customer_id)?.name || 'Müşteri'
+      pushJob(tx.id, tx.tx_date || tx.created_at, 'Cari Satış', `${custName} — ${lineNames || tx.description || 'Satış'}`, tx.company_id, tx.amount * (tx.exchange_rate || 1))
+    })
+    jobTickets.forEach(t => {
+      pushJob(t.id, t.delivered_at || t.created_at, 'Teknik Servis', `${t.ticket_no} — ${t.customer_name || 'Müşteri'} (${t.brand_model || 'Cihaz'})`, t.company_id, Number(t.total_cost))
     })
 
     let maxVal = 100
@@ -2464,6 +2530,16 @@ export default function Home() {
                             items: [...pt.subProfitDetails].sort((a, b) => b.amount - a.amount)
                           }
                         }
+                        if (hoveredChartMetric === 'jobProfit') {
+                          return {
+                            title: 'Diğer İşler Kâr Dökümü',
+                            colorText: 'text-amber-400',
+                            borderColor: 'border-amber-500/40',
+                            badgeBg: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+                            total: pt.jobProfit,
+                            items: [...pt.jobProfitDetails].sort((a, b) => b.amount - a.amount)
+                          }
+                        }
                         if (hoveredChartMetric === 'interest') {
                           return {
                             title: 'Faiz & Finansman Dökümü',
@@ -2575,6 +2651,21 @@ export default function Home() {
                                         {pt.subProfitDetails.length > 0 && (
                                           <span className="text-[8px] text-indigo-300/80 font-sans">({pt.subProfitDetails.length}) ▸</span>
                                         )}
+                                      </div>
+                                    )}
+
+                                    {/* DİĞER İŞLER KÂRI SATIRI */}
+                                    {pt.jobProfitDetails.length > 0 && (
+                                      <div
+                                        onMouseEnter={() => setHoveredChartMetric('jobProfit')}
+                                        className={`flex items-center justify-between px-1.5 py-0.5 -mx-1 rounded text-[9.5px] cursor-pointer transition-colors ${
+                                          hoveredChartMetric === 'jobProfit'
+                                            ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
+                                            : 'text-amber-400 hover:bg-slate-800/80'
+                                        }`}
+                                      >
+                                        <span>Diğer İşler Kârı: {pt.jobProfit > 0 ? '+' : ''}{formatMoney(pt.jobProfit, 'TRY').formatted}</span>
+                                        <span className="text-[8px] text-amber-300/80 font-sans">({pt.jobProfitDetails.length}) ▸</span>
                                       </div>
                                     )}
 

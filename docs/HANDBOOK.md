@@ -404,7 +404,7 @@ Günlük kasa formülü (ekranda): `Dünden Devir + Nakit Satış (ciro+fotokopi
 ### 6.7 Dashboard P&L Hesabı (son 6 ay)
 
 ```
-Ciro    = Σ customer_transactions(debt)×rate + Σ subscriptions.sale_price(TRY)
+Ciro    = Σ customer_transactions(debt, açılış ve "Teknik Servis Borcu:" hariç)×rate + Σ subscriptions.sale_price(TRY)
         + Σ pos_transactions(≠gider).cash+card
 SMM     = Σ stock_transactions(out) qty×price(TRY) + Σ subscriptions.cost_price(TRY)
         + Σ pos_transactions(≠gider, stock_id IS NULL).cost        ← çift sayım koruması
@@ -441,6 +441,7 @@ Her modül için: **amaç → ekran düzeni → yapılabilen işlemler → tetik
 ### 7.1 Genel Durum `/`
 - **Orta (Sol 2 Kolon - Sekmeli Analiz Kartı):**
   - **Sekme 1: `📊 Kâr / Zarar (P&L)`:** Günlük (Ayın günleri), Haftalık (Son 16 Hafta) ve Aylık (Son 12 Ay) P&L bar grafiği + 5 KPI kartı (Ciro, SMM, Gider, POS Kârı, Net Kâr, trend %) + altta Dönemsel Finansal Özet Tablosu (ciro, net kâr, kâr marjı).
+  - **Diğer İşler Kârı (2026-12-25, `lib/job-profit.ts`):** Çubuk kutusunda "Abonelik Kârı"nın altında, üzerine gelince iş iş açılan satır: cari satışlar (açılış/devir hariç) + teslim edilen teknik servis fişleri; her işte satış, bağlı maliyet ve kâr. **Yalnız gösterimdir, P&L toplamlarını değiştirmez.** Maliyet bağı: stoklu fatura → `invoice_lines[].stockTxId`; servis → açıklamadaki `SRV-` fiş no; diğer gider/hizmet alımı → açıklamada müşterinin tam adı geçiyorsa aynı merkezin ±31 gün içindeki satışı (en uzun ad kazanır; birden çok satışta açıklaması en benzeyen, sonra en yakın tarihli). Bağ yoksa "Bağlı maliyet yok" yazar. İş, satış/teslim tarihinin döneminde bütün maliyetiyle görünür; maliyet başka dönemdeyse satır toplamı o dönemin netiyle birebir tutmaz. Bir gideri işe bağlamak için açıklamasına müşterinin cari kart adı yazılır. `Teknik Servis Borcu:` cari satırı ciroya ve bu listeye girmez, geliri fişten sayılır (`isServiceTicketDebt`, AUDIT C-28).
   - **Sekme 2: `📦 Stok & Depo Değeri`:** Günlük, Haftalık ve Aylık zaman serisinde envanter varlık değerinin zamansal değişim trendi. Tüm depolar veya seçilen münferit depo bazında dinamik filtreleme (`selectedStockWhId`). 5 KPI kartı (Güncel Stok Değeri, Dönem Başı Değer, Değer Değişimi & Artıyor/Azalıyor Trendi, Dönem İçi Girişler +, Dönem İçi Çıkışlar -). Orta alanda çift sütunlu interaktif envanter değer ve akış grafiği (Envanter Varlık Seviyesi, Dönem Net Akışı, zengin detay popover tooltip'i) ve altta Dönemsel Stok Değer Tablosu.
 - **Sağ (1 Kolon):**
   1. **Yaklaşan ve Ay Sonu Vadeleri (Sabit Gider Takibi):** Mevcut ayın sabit gider şablonlarının (kira, aidat, fatura, SGK, BağKur vb.) vadesine kalan gün / ay sonu durumu, ödenen/kalan bütçe; geçmiş dönemlerden ödenmemiş sarkan sabit borçlar için acil uyarı şeridi ve hızlı ödeme yönlendirmesi.
