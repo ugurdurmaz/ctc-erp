@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import { formatMoney } from '@/lib/utils'
 import { isServiceTicketDebt } from '@/lib/job-profit'
+import { returnedCosts } from '@/lib/return-cost'
 import { isBulgariaSubscription, subscriptionRate } from '@/lib/subscription-money'
 import toast from 'react-hot-toast'
 import {
@@ -232,8 +233,14 @@ export default function ComprehensiveAnalysisReportModal({
         costTry: getTry(Number(t.quantity || 0) * Number(t.unit_price || 0), t.currency)
       }))
 
-      const stockOutTotal = periodStockOuts.reduce((a, x) => a + x.costTry, 0)
-      const stockOutPos = periodStockOuts.filter(x => (x.description || '').includes('Mağaza Satışı')).reduce((a, x) => a + x.costTry, 0)
+      // Stoğa dönen müşteri iadelerinin maliyeti mağaza SMM'sinden düşer (lib/return-cost.ts)
+      const returnedCostTotal = returnedCosts(stockTxs, posTxs, getTry).filter(r => {
+        const d = (r.tx.tx_date || '').substring(0, 10)
+        return isMatch(r.tx.company_id) && d >= startDate && d <= endDate
+      }).reduce((a, r) => a + r.costTry, 0)
+
+      const stockOutTotal = periodStockOuts.reduce((a, x) => a + x.costTry, 0) - returnedCostTotal
+      const stockOutPos = periodStockOuts.filter(x => (x.description || '').includes('Mağaza Satışı')).reduce((a, x) => a + x.costTry, 0) - returnedCostTotal
       const stockOutSrv = periodStockOuts.filter(x => (x.description || '').includes('Servis Parça Çıkışı')).reduce((a, x) => a + x.costTry, 0)
       const stockOutInvoice = stockOutTotal - stockOutPos - stockOutSrv
 

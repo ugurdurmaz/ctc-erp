@@ -406,7 +406,7 @@ Günlük kasa formülü (ekranda): `Dünden Devir + Nakit Satış (ciro+fotokopi
 ```
 Ciro    = Σ customer_transactions(debt, açılış ve "Teknik Servis Borcu:" hariç)×rate + Σ subscriptions.sale_price(TRY)
         + Σ pos_transactions(≠gider).cash+card
-SMM     = Σ stock_transactions(out) qty×price(TRY) + Σ subscriptions.cost_price(TRY)
+SMM     = Σ stock_transactions(out) qty×price(TRY) + Σ subscriptions.cost_price(TRY) − Σ stoğa dönen müşteri iadesi maliyeti
         + Σ pos_transactions(≠gider, stock_id IS NULL).cost        ← çift sayım koruması
         + Σ supplier_transactions(debt, "Dış Servis / Fason: …")×rate        ← dış servis maliyeti, borç tarihinde
 Gider   = Σ expense_transactions (ticari merkez)×rate
@@ -414,6 +414,8 @@ Gider   = Σ expense_transactions (ticari merkez)×rate
         + Σ supplier_transactions(debt, stoksuz hizmet alımı)×rate          ← baskı, çekim, nakliye…
 Net Kâr = Ciro − SMM − Gider
 ```
+**Müşteri iadesi (2026-12-26, `lib/return-cost.ts`, AUDIT C-30):** müşteriye verilen para mağaza gideridir; stoğa dönen malın maliyeti (iadeden önceki son satışın kayıtlı maliyeti, yoksa iade girişinin fiyatı) iade gününde SMM'den düşer. Yalnız aynı gün `Müşteri İadesi…` gider satırı olan iadeler sayılır. "Mağaza Kârı" yalnız satışların kârıdır; iade onu değiştirmez.
+
 **Tedarikçi kuralı (2026-12-15, `lib/supplier-pnl.ts`, AUDIT C-25) — tahakkuk esası:** tedarikçiye **ödeme** hiçbir zaman gider değildir (mağaza kasasından yapılan ödemenin `[SUPP-]` POS gider satırı yalnız kasa hesabı içindir). Borç (`debt`) sınıflandırması: `is_detailed` stoklu fatura → satışta SMM (burada sayılmaz); `… Kredi Alımı (N adet)` cüzdan yüklemesi → abonelik `cost_price` (sayılmaz); `Mağaza Hizmet Alımı …` → POS satır maliyeti (sayılmaz); açılış/devir → sayılmaz; `Dış Servis / Fason: …` → SMM; kalan stoksuz borç → Gider. Şahsi merkez kuralı giderlerle aynıdır. Aynı kural Raporlar köprü kartına da uygulanır (§7.12). 2026-12-15 öncesi P&L mağaza kasasından yapılan tedarikçi ödemelerini gider sayıyor, dış servis maliyetini hiç düşmüyordu.
 "Mağaza POS Kârı" kartı ise **stok durumuna bakmadan** tüm POS maliyetini düşer. Şahsi merkez giderleri Holding veya ticari şirket görünümlerinde ticari P&L'e girmez, ayrı kartta gösterilir; ancak filtrede doğrudan şahsi merkez (ör. Uğur Durmaz) seçildiğinde o merkezin kendi gelir-gider dengesini ve nakit akışını göstermek üzere P&L grafiğine ve gider toplamlarına dahil edilir.
 

@@ -12,6 +12,7 @@ import toast, { Toaster } from 'react-hot-toast'
 import { logActivity } from '@/lib/audit'
 import { getExpensePeriodKey } from '@/lib/expense-months'
 import { isServiceTicketDebt, linkJobCosts, type JobCost, type JobSale } from '@/lib/job-profit'
+import { returnedCosts } from '@/lib/return-cost'
 import { classifySupplierDebt, isSupplierPaymentPosRow, SUPPLIER_COST_LABEL } from '@/lib/supplier-pnl'
 import { needsCardSettlement } from '@/lib/card-settlement'
 import { isBulgariaSubscription, subscriptionRate } from '@/lib/subscription-money'
@@ -1104,6 +1105,21 @@ export default function Home() {
           amount: val
         })
       }
+    })
+
+    // 3b. Stoğa dönen müşteri iadeleri: ödeme gider satırındadır, geri gelen malın maliyeti SMM'den düşer
+    returnedCosts(stockTxs, posTxs, getTryEquivalent).filter(r => isMatch(r.tx.company_id)).forEach(({ tx, costTry }) => {
+      const pt = findPoint(tx.tx_date)
+      if (!pt || costTry <= 0) return
+      pt.cost -= costTry
+      pt.costDetails.push({
+        id: `ret_${tx.id}`,
+        category: 'Müşteri İadesi (Stoğa Dönen)',
+        title: `${rawStocks.find(s => s.id === tx.stock_id)?.name || 'Ürün'} (${tx.quantity} Adet)`,
+        subtitle: tx.description,
+        companyName: getCompLabel(tx.company_id),
+        amount: -costTry
+      })
     })
 
     // 4. Mağaza Satış (POS) P&L Entegrasyonu (Çifte Sayım Korumalı)
