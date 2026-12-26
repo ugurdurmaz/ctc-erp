@@ -462,7 +462,7 @@ Sıra önemlidir; sonraki adımlar öncekilere referans verir.
 **Ne zaman:** Her mağaza günü sonunda, tek cihazdan.
 
 1. `/retail` aç; tarihin bugün olduğunu doğrula (sağ üst). Gerekirse ◀ ▶ ile değiştir.
-2. Amber "Sistem kapanması algılandı" şeridi varsa taslak geri yüklenmiştir; içeriği kontrol et.
+2. Amber "Sistem kapanması algılandı" şeridi varsa taslak geri yüklenmiştir; içeriği kontrol et. Nakit/kart iade aldıysan günü hemen kaydet; para çıkışı ancak o zaman kasaya işlenir.
 3. Her kategori kutusuna satırları gir:
    - Ürün stoktan düşecekse açıklamaya yazmaya başla → açılan listeden seç (yeşil 📦 simgesi belirir, maliyet otomatik dolar). Adet değişince maliyet yeniden hesaplanır.
    - Serbest satışta maliyeti **elle** gir; Servis ve Gider hariç maliyetsiz satış kaydı engellenir.

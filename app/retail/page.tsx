@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { Calendar, ChevronLeft, ChevronRight, ChevronDown, Plus, Save, Wallet, CreditCard, Eye, EyeOff, Landmark, X, Trash2, StickyNote, Loader2, AlertTriangle, Settings, ArrowRightLeft, Package, Search, Wrench, ExternalLink, RotateCcw, CheckCircle2, TrendingUp, Percent, ArrowDownLeft } from 'lucide-react'
+import { draftRowsDiffer } from '@/lib/pos-draft'
 import { formatMoney } from '@/lib/utils'
 import { recalculateAbsoluteStock as recalculateStockLedger, recalculateAbsoluteSupplierBalance as recalculateSupplierLedger } from '@/lib/stock-ledger'
 import { supabase } from '@/lib/supabase'
@@ -728,8 +729,8 @@ export default function RetailPOSPage() {
       await logActivity('pos', 'create', `Müşteri İadesi: ${itemName} (${qty} ad.) - İade: ${formatMoney(refVal, 'TRY').formatted}, Kesinti: ${formatMoney(deductionVal, 'TRY').formatted}, Kaynak: ${returnForm.refundMethod}`)
 
       toast.success(
-        `İade başarıyla kaydedildi! ${returnForm.isStockItem ? `${qty} ad. ürün depoya geri alındı.` : ''} ${returnForm.refundMethod === 'cash' ? 'Nakit iade gider çekmecesine işlendi.' : ''}`,
-        { duration: 5000, icon: '↩️' }
+        `İade başarıyla kaydedildi! ${returnForm.isStockItem ? `${qty} ad. ürün depoya geri alındı.` : ''} ${returnForm.refundMethod === 'bank' ? '' : 'Para çıkışının işlenmesi için şimdi günü KAYDEDİN.'}`,
+        { duration: 9000, icon: '↩️' }
       )
 
       setIsReturnModalOpen(false)
@@ -1281,25 +1282,10 @@ export default function RetailPOSPage() {
           const isNotesDiff = draftNotes !== dbNotes
           const isTransfersCountDiff = draftTransfers.length !== (dbTransfers || []).length
 
-          // Satış satırlarını karşılaştır
-          const draftSalesRows = draftFilledRows.filter((r: any) => r.categoryId !== EXPENSE_CATEGORY_ID)
-          const dbSalesRows = nonFotokopiDbRows.filter(r => r.category_id !== EXPENSE_CATEGORY_ID)
-
-          let isRowsDiff = draftSalesRows.length !== dbSalesRows.length
-          if (!isRowsDiff) {
-            for (const dr of draftSalesRows) {
-              const match = dbSalesRows.some(d => 
-                d.category_id === dr.categoryId &&
-                (d.description || '').trim() === (dr.description || '').trim() &&
-                Math.abs(Number(d.cash || 0) - parseValue(dr.cash)) < 0.01 &&
-                Math.abs(Number(d.card || 0) - parseValue(dr.card)) < 0.01
-              )
-              if (!match) {
-                isRowsDiff = true
-                break
-              }
-            }
-          }
+          const isRowsDiff = draftRowsDiffer(
+            draftFilledRows.map((r: RetailRow) => ({ ...r, cash: parseValue(r.cash), card: parseValue(r.card) })),
+            nonFotokopiDbRows.map(r => ({ categoryId: r.category_id, description: r.description, cash: Number(r.cash || 0), card: Number(r.card || 0) }))
+          )
 
           const hasAnyDraftData = draftFilledRows.length > 0 || draftPhotoCash > 0 || draftPhotoCard > 0 || !!draftNotes || draftTransfers.length > 0
 
